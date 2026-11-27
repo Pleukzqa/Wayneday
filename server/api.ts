@@ -7,7 +7,10 @@ import { actOnSwap, addConcern, addNote, createJoin, removeConcern, removeReply,
 import {
   ANY_SHIFT,
   DEFAULT_STUDENTS,
+  fullOrder,
+  HOST_PRIORITIES,
   normalizeSession,
+  PERSONAL_PRIORITIES,
   type Assignment,
   type DateOverride,
   type Draft,
@@ -85,6 +88,12 @@ const daysBack = (v: unknown): DaysBack | undefined => {
   return [Math.min(a, b), Math.max(a, b)]
 }
 const time = (v: unknown) => (typeof v === 'string' && /^\d{2}:\d{2}$/.test(v) ? v : '08:00')
+/** A priority order: known entries once each, in the order given (the rest are filled in when used). */
+const order = <T extends string>(v: unknown, all: readonly T[]): T[] | undefined => {
+  if (!Array.isArray(v) || !v.length) return undefined
+  const given = fullOrder(v.filter((x): x is T => typeof x === 'string' && (all as readonly string[]).includes(x)), all)
+  return given.join() === all.join() ? undefined : given
+}
 
 function cleanConfig(raw: unknown): SessionConfig {
   const c = (raw ?? {}) as Record<string, unknown>
@@ -131,6 +140,14 @@ function cleanConfig(raw: unknown): SessionConfig {
       jobs: arr(o.jobs, 30).map((j) => str(j, 40)).filter((j) => jobIds.has(j)),
       ...(max === undefined ? {} : { maxShifts: max }),
       ...(periods.length ? { periods } : {}),
+      ...(Array.isArray(o.busy) && o.busy.length
+        ? {
+            busy: arr(o.busy, 200)
+              .map((x) => x as Record<string, unknown>)
+              .filter((b) => isDate(b.date))
+              .map((b) => ({ date: b.date as string, start: time(b.start), end: typeof b.end === 'string' && /^\d{2}:\d{2}$/.test(b.end) ? b.end : '16:00', label: str(b.label, 60) })),
+          }
+        : {}),
     }
   })
   const shiftIds = new Set(shifts.map((s) => s.id))
@@ -280,6 +297,23 @@ function cleanConfig(raw: unknown): SessionConfig {
         }
       : {}),
     ...(Number(c.examRest) > 0 ? { examRest: int(c.examRest, 0, 48, 0) } : {}),
+    ...(c.baseline && typeof c.baseline === 'object'
+      ? (() => {
+          const b = c.baseline as Record<string, unknown>
+          const reqIds = new Map(shifts.map((s) => [s.id, new Set(s.requirements.map((r) => r.id))]))
+          return {
+            baseline: {
+              students: arr(b.students, 20_000)
+                .map((x) => x as Record<string, unknown>)
+                .filter((o) => isDate(o.date) && memberIds.has(str(o.memberId, 40)) && reqIds.get(str(o.shiftId, 40))?.has(str(o.requirementId, 40)))
+                .map((o) => ({ date: o.date as string, shiftId: str(o.shiftId, 40), requirementId: str(o.requirementId, 40), memberId: str(o.memberId, 40) })),
+              source: str(b.source, 120),
+              importedAt: int(b.importedAt, 0, Date.now(), 0),
+            },
+          }
+        })()
+      : {}),
+    ...(order(c.priorities, HOST_PRIORITIES) ? { priorities: order(c.priorities, HOST_PRIORITIES) } : {}),
   }
 }
 
@@ -300,6 +334,8 @@ function cleanResponse(raw: unknown): MemberResponse {
       .map((a) => ({ date: a.date as string, level: int(a.level, 1, 3, 1) as 1 | 2 | 3 })),
     ...(Number(r.ready) > 0 ? { ready: Math.min(Math.floor(Number(r.ready)), Date.now()) } : {}),
     ...reasonsOf(r),
+    ...(Array.isArray(r.offer) && r.offer.length ? { offer: [...new Set(arr(r.offer, 400).filter(isDate))].sort() } : {}),
+    ...(order(r.priorities, PERSONAL_PRIORITIES) ? { priorities: order(r.priorities, PERSONAL_PRIORITIES) } : {}),
     updatedAt: Date.now(),
   }
 }

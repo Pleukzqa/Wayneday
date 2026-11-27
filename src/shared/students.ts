@@ -4,11 +4,11 @@
 //   locks, minimum interval and spread/grouped preference;
 // - pick presenters for presentation rules, taking the required number from yesterday's shift first.
 
-import { examClash, fmtPoints, presentationOn, reqCount, reqMin, ruleSources, shiftPoints, shiftRuns, shiftSpan, shiftTimes, sourceMatches, sourceOffsets } from './calendar.ts'
+import { examClash, fmtPoints, minutes, presentationOn, reqCount, reqMin, ruleSources, shiftPoints, shiftRuns, shiftSpan, shiftTimes, sourceMatches, sourceOffsets } from './calendar.ts'
 import { t, weekdayShort } from './i18n.ts'
 import { addDays, dateRange, dayDiff, shortDate, weekday } from './dates.ts'
 import { preferenceCost, responseFor, rng, shuffled, sortedBy, variance } from './scoring.ts'
-import { coversJob, dutyOf, isOneDay, jobsOn, lockKey, presentationPoints, presenterTypes, type DaysBack, type PresenterSource, type Assignment, type Member, type MemberResponse, type PresenterAssignment, type SessionConfig, type StudentAssignment } from './types.ts'
+import { coversJob, dutyOf, isOneDay, jobsOn, lockKey, presentationPoints, presenterTypes, type DaysBack, type PresenterSource, type Assignment, type BusyTime, type Member, type MemberResponse, type PresenterAssignment, type SessionConfig, type StudentAssignment } from './types.ts'
 
 /** A place students can take: one shift on one date (and, in hospital mode, one job within it). */
 export interface Occ {
@@ -68,7 +68,47 @@ export function studentOccs(config: SessionConfig, assignments: Assignment[]): O
 /** Do two shifts overlap in time (only possible when one lasts into a later day)? */
 const overlaps = (a: Occ, b: Occ) => a.startMin < b.endMin && b.startMin < a.endMin
 
-const canDo = (m: Member, o: Occ) => coversJob(m, o.jobId, o.date)
+const canDo = (m: Member, o: Occ) => coversJob(m, o.jobId, o.date) && !busyDuring(m, o.date, o.startMin - o.day * 1440, o.endMin - o.day * 1440)
+
+/** What a member is busy with (a class, another ward) during these minutes of `date`, if anything. */
+export function busyDuring(m: Member, date: string, startMin: number, endMin: number): BusyTime | undefined {
+  return m.busy?.find((b) => {
+    const off = dayDiff(date, b.date) * 1440
+    const [s, e] = [minutes(b.start), minutes(b.end)]
+    return off + s < endMin && startMin < off + (e <= s ? e + 1440 : e)
+  })
+}
+
+/** What a member is busy with during a shift slot on a date. */
+export function busyOnShift(config: SessionConfig, m: Member, shiftId: string, date: string): BusyTime | undefined {
+  const shift = config.shifts.find((s) => s.id === shiftId)
+  if (!shift || !m.busy?.length) return undefined
+  const span = shiftSpan(shift)
+  return busyDuring(m, date, span.start, span.end)
+}
+
+const baselineGaps = new WeakMap<object, Map<string, number>>()
+/** Fewest days between two of a student's shifts in the school's roster (none = no limit from it). */
+export function baselineGap(config: SessionConfig, id: string): number {
+  const b = config.baseline
+  if (!b) return Infinity
+  let gaps = baselineGaps.get(b)
+  if (!gaps) {
+    gaps = new Map()
+    const by = new Map<string, string[]>()
+    for (const x of b.students) by.set(x.memberId, [...(by.get(x.memberId) ?? []), x.date])
+    for (const [mid, dates] of by) {
+      const ds = [...new Set(dates)].sort()
+      let g = Infinity
+      for (let i = 1; i < ds.length; i++) g = Math.min(g, dayDiff(ds[i - 1], ds[i]))
+      // Two shifts the same day (e.g. day and evening) count as 0 days apart.
+      if (ds.length < dates.length) g = 0
+      gaps.set(mid, g)
+    }
+    baselineGaps.set(b, gaps)
+  }
+  return gaps.get(id) ?? Infinity
+}
 
 /** Penalty for working a date someone asked to avoid, by level (second to keeping points fair and within the limit). */
 export const AVOID_PENALTY = [0, 150, 800, 3000]
@@ -236,8 +276,10 @@ export function shiftsNeeded(config: SessionConfig): number {
 /** A student's answers with the host's minimum gap applied. */
 export function studentResponse(config: SessionConfig, responses: Record<string, MemberResponse>, id: string): MemberResponse {
   const r = responseFor(responses, id)
-  const gap = config.students.minGap ?? 0
-  return gap > r.minInterval ? { ...r, minInterval: gap } : r
+  // Changing a school's roster: never closer together than they ask, or than the school already put them.
+  const own = Math.min(r.minInterval, baselineGap(config, id))
+  const gap = Math.max(config.students.minGap ?? 0, own)
+  return gap !== r.minInterval ? { ...r, minInterval: gap } : r
 }
 
 export function avoidLevel(r: MemberResponse, date: string): number {
@@ -1330,7 +1372,9 @@ export function studentCellIssues(
       const exam = examClash(config, s.shiftId, s.date)
       if (exam) add(placeKey(s), t('{name} has the exam “{exam}” then.', { name: m.name, exam: exam.name }))
       else if (!o) add(placeKey(s), t('{name}: there’s no student place here.', { name: m.name }))
-      else if (!canDo(m, o)) {
+      else if (busyDuring(m, o.date, o.startMin - o.day * 1440, o.endMin - o.day * 1440)) {
+        add(placeKey(s), t('{name} has {what} then.', { name: m.name, what: busyDuring(m, o.date, o.startMin - o.day * 1440, o.endMin - o.day * 1440)!.label }))
+      } else if (!canDo(m, o)) {
         const dated = (m.periods ?? []).find((p) => p.from <= s.date && s.date <= p.to)
         const place = config.jobs.find((j) => j.id === dated?.jobId)?.name
         add(placeKey(s), place ? t('{name} is in {place} on this date.', { name: m.name, place }) : t('{name} doesn’t cover this job.', { name: m.name }))

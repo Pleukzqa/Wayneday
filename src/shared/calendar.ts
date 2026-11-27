@@ -195,7 +195,8 @@ export const fmtPoints = (n: number) => (Number.isInteger(n) ? String(n) : n.toF
 
 // ---------- shift times ----------
 
-const minutes = (hhmm: string) => {
+/** Minutes after midnight of a "HH:MM" time. */
+export const minutes = (hhmm: string) => {
   const [h, m] = hhmm.split(':').map(Number)
   return h * 60 + m
 }

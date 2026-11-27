@@ -226,6 +226,34 @@ for (const [kind, makeStore] of stores) {
       assert.equal(v.session.config.members[1].periods, undefined)
     })
 
+    test('a school roster: busy times, the baseline, priority orders and offered days are kept (and cleaned)', async () => {
+      const alice = await signIn('alice@example.com')
+      const { code } = (await call('POST', '/sessions', { body: {}, account: alice })).body
+      const shifts = [{ id: 'd', name: 'Day', start: '08:00', end: '16:00', days: [1], requirements: [{ id: 'er', jobId: 'er', memberType: 'any', count: 2 }] }]
+      const busy = [{ date: '2026-12-08', start: '08:00', end: '12:00', label: 'Class' }, { date: 'never', start: '08:00', end: '12:00', label: 'x' }]
+      const members = [{ id: 'm', name: 'M', type: 'student', busy }, { id: 'n', name: 'N', type: 'student' }]
+      const baseline = {
+        students: [
+          { date: '2026-12-07', shiftId: 'd', requirementId: 'er', memberId: 'm' },
+          { date: '2026-12-07', shiftId: 'd', requirementId: 'gone', memberId: 'n' },
+          { date: '2026-12-07', shiftId: 'd', requirementId: 'er', memberId: 'ghost' },
+        ],
+        source: 'school.xlsx',
+        importedAt: 5,
+      }
+      const body = { jobs: [{ id: 'er', name: 'ER' }], shifts, members, baseline, priorities: ['trades', 'nonsense', 'trades', 'fair'] }
+      const v = (await call('PUT', `/sessions/${code}/config`, { account: alice, body })).body
+      assert.deepEqual(v.session.config.members[0].busy, [busy[0]])
+      assert.equal(v.session.config.members[1].busy, undefined)
+      assert.deepEqual(v.session.config.baseline, { students: [baseline.students[0]], source: 'school.xlsx', importedAt: 5 })
+      assert.deepEqual(v.session.config.priorities, ['trades', 'fair', 'requests', 'examWeek'])
+      const m = (await call('POST', `/sessions/${code}/claim`, { body: { memberId: 'm', pin: '1234' } })).body.memberToken as string
+      await call('PUT', `/sessions/${code}/responses/m`, { body: { offer: ['2026-12-09', 'x', '2026-12-08'], priorities: ['keep'] }, bearer: m })
+      const r = (await call('GET', `/sessions/${code}`)).body.session.responses.m
+      assert.deepEqual(r.offer, ['2026-12-08', '2026-12-09'])
+      assert.deepEqual(r.priorities, ['keep', 'days', 'exams', 'spacing', 'fair'])
+    })
+
     test('"I’m ready!" is kept with the answers, and can be taken back', async () => {
       const alice = await signIn('alice@example.com')
       const { code } = (await call('POST', '/sessions', { body: {}, account: alice })).body

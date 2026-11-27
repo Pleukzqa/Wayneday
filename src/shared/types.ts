@@ -14,6 +14,16 @@ export interface Member {
   maxShifts?: number
   /** Dated places, e.g. Ward A 1–15 Nov then Ward B 16–30 Nov; on those dates they replace `jobs`. */
   periods?: PlacePeriod[]
+  /** Times they're busy elsewhere (a class, another ward), so no shift may overlap them: from a school's roster. */
+  busy?: BusyTime[]
+}
+
+/** "Busy with `label` on `date` from `start` to `end`" (an end at or before the start is the next day). */
+export interface BusyTime {
+  date: string
+  start: string
+  end: string
+  label: string
 }
 
 /** "Covers this place (job) only, from `from` to `to`" (both dates included). */
@@ -229,6 +239,42 @@ export interface SessionConfig {
   exams?: Exam[]
   /** Hours free before an exam starts: no shift may end closer to it than this. Missing = 0 (only no overlap). */
   examRest?: number
+  /**
+   * A roster someone else made (e.g. the school's), imported as it was: Wayneday then changes it as little as
+   * possible, and every change is counted against it.
+   */
+  baseline?: Baseline
+  /** What matters most when changing the school's roster, most important first (see HOST_PRIORITIES). */
+  priorities?: HostPriority[]
+}
+
+export interface Baseline {
+  students: StudentAssignment[]
+  /** Where it came from, e.g. the file name. */
+  source: string
+  importedAt: number
+}
+
+/**
+ * What the host weighs when changing the school's roster, most important first:
+ * 'requests' = what each person asked for (in their own order), 'trades' = as few trades as possible,
+ * 'fair' = points and kinds of shift shared evenly, 'examWeek' = the shifts around exams shared evenly.
+ */
+export const HOST_PRIORITIES = ['requests', 'trades', 'fair', 'examWeek'] as const
+export type HostPriority = (typeof HOST_PRIORITIES)[number]
+
+/**
+ * What each person weighs for themselves, most important first: 'days' = the days they asked off (!!!, !!, !),
+ * 'exams' = no shifts right before or after exams, 'keep' = their own shifts left as the school set them,
+ * 'spacing' = days between their shifts, 'fair' = their fair share of points.
+ */
+export const PERSONAL_PRIORITIES = ['days', 'exams', 'keep', 'spacing', 'fair'] as const
+export type PersonalPriority = (typeof PERSONAL_PRIORITIES)[number]
+
+/** A full order: the given one (unknown or repeated entries dropped) with anything missing added in the default order. */
+export function fullOrder<T extends string>(order: readonly T[] | undefined, all: readonly T[]): T[] {
+  const given = [...new Set((order ?? []).filter((x) => all.includes(x)))]
+  return [...given, ...all.filter((x) => !given.includes(x))]
 }
 
 /** An exam every student sits. It may fall outside the roster's dates (e.g. the morning after the last day). */
@@ -262,6 +308,10 @@ export interface MemberResponse {
   ready?: number
   /** Why, by date: required for ✕, !!! and !! before "I'm ready!", optional for !. Only they and the hosts see it. */
   reasons?: Record<string, string>
+  /** Dates they'd happily take an extra or traded shift (changing the school's roster). */
+  offer?: string[]
+  /** What matters most to them when the school's roster is changed, most important first. */
+  priorities?: PersonalPriority[]
 }
 
 /** The ✕, !!! and !! days that still need a reason, in date order. */
