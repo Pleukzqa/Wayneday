@@ -6,7 +6,7 @@
 // keeping their own shifts, spacing, their own share of points).
 
 import { examClash, examNear, examPoints, shiftPoints, shiftRuns, shiftSpan } from './calendar.ts'
-import { dayDiff, shortDate, weekday } from './dates.ts'
+import { addDays, dayDiff, shortDate, weekday } from './dates.ts'
 import { t } from './i18n.ts'
 import { avoidLevel, busyOnShift, placeKey, studentResponse } from './students.ts'
 import {
@@ -461,4 +461,48 @@ export function examLoad(config: SessionConfig, students: StudentAssignment[]) {
     load.set(x.memberId, v)
   }
   return load
+}
+
+/**
+ * The roster laid out like a school's sheet: one block per week (Monday first), a column per date and time (each
+ * shift slot, and the times people are busy), a row per student; each cell what they do then, and whether it differs
+ * from the school's roster.
+ */
+export function schoolTable(config: SessionConfig, students: StudentAssignment[]) {
+  const studs = config.members.filter((m) => m.type === 'student')
+  const placeName = (x: StudentAssignment) =>
+    config.jobs.find((j) => j.id === config.shifts.find((s) => s.id === x.shiftId)?.requirements.find((r) => r.id === x.requirementId)?.jobId)?.name ??
+    config.shifts.find((s) => s.id === x.shiftId)?.name ??
+    ''
+  const dates: string[] = []
+  for (let d = config.startDate; d <= config.endDate && dates.length < 400; d = addDays(d, 1)) dates.push(d)
+  const cols = dates.flatMap((date) => {
+    const ranges = new Map<string, { date: string; start: string; end: string }>()
+    for (const s of config.shifts.filter((s) => shiftRuns(config, s, date))) ranges.set(`${s.start}|${s.end}`, { date, start: s.start, end: s.end })
+    for (const m of studs) for (const b of m.busy ?? []) if (b.date === date) ranges.set(`${b.start}|${b.end}`, { date, start: b.start, end: b.end })
+    return [...ranges.values()].sort((a, b) => a.start.localeCompare(b.start))
+  })
+  const valueAt = (xs: StudentAssignment[], m: (typeof studs)[number], c: (typeof cols)[number]) => {
+    const on = xs.filter((x) => x.memberId === m.id && x.date === c.date && config.shifts.find((s) => s.id === x.shiftId && s.start === c.start && s.end === c.end))
+    if (on.length) return on.map(placeName).join(', ')
+    return m.busy?.find((b) => b.date === c.date && b.start === c.start && b.end === c.end)?.label ?? ''
+  }
+  const base = config.baseline?.students ?? students
+  const weeks: { dates: string[]; cols: typeof cols }[] = []
+  for (const c of cols) {
+    const monday = addDays(c.date, -((weekday(c.date) + 6) % 7))
+    let w = weeks[weeks.length - 1]
+    if (!w || addDays(w.dates[0], -((weekday(w.dates[0]) + 6) % 7)) !== monday) weeks.push((w = { dates: [], cols: [] }))
+    if (!w.dates.includes(c.date)) w.dates.push(c.date)
+    w.cols.push(c)
+  }
+  return weeks.map((w) => ({
+    dates: w.dates,
+    cols: w.cols.map((c) => ({ ...c, label: `${c.start}–${c.end === '00:00' ? '24:00' : c.end}` })),
+    rows: studs.map((m) => {
+      const cells = w.cols.map((c) => valueAt(students, m, c))
+      const was = w.cols.map((c) => valueAt(base, m, c))
+      return { name: m.name, cells, changed: cells.map((v, i) => v !== was[i]) }
+    }),
+  }))
 }

@@ -8,6 +8,7 @@ import { responseFor } from '../shared/solver.ts'
 import { DEFAULT_RESPONSE, missingReasons, type AnswerChange, type AvoidLevel, type HostNote, type MemberResponse } from '../shared/types.ts'
 import type { SessionProps } from './props.ts'
 import Expandable from './Expandable.tsx'
+import { MySchoolShifts } from './SchoolRoster.tsx'
 
 // 'mark' = can't work / would rather not, at the chosen level (0 = can't at all).
 type Tool = 'mark' | 'lock' | 'clear'
@@ -321,6 +322,9 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
             />
           </label>
         </section>
+      )}
+      {mine && me.memberId && config.baseline && (
+        <MySchoolShifts config={config} memberId={me.memberId} r={mine} editable={canEdit(me.memberId)} set={setPref} />
       )}
       <section className="card">
         <div className="row wrap between">

@@ -246,6 +246,8 @@ export interface SessionConfig {
   baseline?: Baseline
   /** What matters most when changing the school's roster, most important first (see HOST_PRIORITIES). */
   priorities?: HostPriority[]
+  /** Changing the school's roster: trades may also swap different kinds of shift (place, daytime / out of hours). */
+  anyKind?: boolean
 }
 
 export interface Baseline {

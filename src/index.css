@@ -2235,3 +2235,35 @@ body.no-scroll {
   border-radius: 0;
   justify-content: center;
 }
+
+/* Priority orders (school roster): most important first, moved with ↑ ↓. */
+.priority-order {
+  margin: 0.25rem 0 0.5rem;
+  padding-left: 1.5rem;
+}
+.priority-order li {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.15rem 0;
+}
+.priority-order .grow {
+  flex: 1;
+}
+.my-school td {
+  vertical-align: middle;
+}
+.segmented.small button {
+  padding: 0.15rem 0.45rem;
+  font-size: 0.85rem;
+}
+.chips .chip-btn[aria-pressed] {
+  border-color: var(--border);
+  border-radius: 999px;
+  padding: 0.15rem 0.6rem;
+  cursor: pointer;
+}
+.chips .chip-btn[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-text);
+}

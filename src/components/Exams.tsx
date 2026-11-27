@@ -128,7 +128,8 @@ export function ExamsCard({ draft, edit, ro }: { draft: SessionConfig; edit: Edi
               <ul className="small exam-shifts">
                 {touched.map((x) => (
                   <li key={`${x.date}|${x.shift.id}`}>
-                    {shortDate(x.date)} {x.shift.name} {shiftTimes(x.shift)}:{' '}
+                    {shortDate(x.date)} {x.shift.name}
+                    {x.shift.name.includes(x.shift.start) ? '' : ` ${shiftTimes(x.shift)}`}:{' '}
                     {x.clash
                       ? `⛔ ${t('no students — {exam}', { exam: x.clash.name })}`
                       : pointsOn && x.near

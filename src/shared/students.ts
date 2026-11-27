@@ -1044,7 +1044,13 @@ export function validateStudents(config: SessionConfig, responses: Record<string
   }
   for (const s of students) {
     if (!occs.some((o) => o.date === s.date && o.shiftId === s.shiftId && (!o.requirementId || !s.requirementId || o.requirementId === s.requirementId))) {
-      out.push(t('{name} is on {date}, which has no student place.', { name: config.members.find((m) => m.id === s.memberId)?.name ?? '?', date: s.date }))
+      const exam = examClash(config, s.shiftId, s.date)
+      const who = config.members.find((m) => m.id === s.memberId)?.name ?? '?'
+      out.push(
+        exam
+          ? t('{name} is on {date}, during the exam “{exam}”.', { name: who, date: s.date, exam: exam.name })
+          : t('{name} is on {date}, which has no student place.', { name: who, date: s.date }),
+      )
     }
   }
   for (const m of config.members.filter((x) => x.type === 'student')) {
@@ -2186,7 +2192,9 @@ export function rosterAlerts(
   }
   if (!report.pointsOk) out.push({ level: 'rule', kind: 'points', text: report.summary.find((x) => x.startsWith('⚠️'))?.replace('⚠️ ', '') ?? t('Points are further apart than your limit.') })
   const load = loadPoints(config, roster.students, roster.presenters)
-  for (const g of shareGroups(config)) {
+  // Changing a school's roster like for like, everyone keeps the school's mix of shifts: not ours to judge.
+  const schoolMix = Boolean(config.baseline) && !config.anyKind
+  for (const g of schoolMix ? [] : shareGroups(config)) {
     for (const sh of config.shifts.filter((x) => roster.students.some((y) => y.shiftId === x.id))) {
       const counts = g.members.map((si) => roster.students.filter((x) => x.memberId === studs[si].id && x.shiftId === sh.id).length)
       if (!unevenType(counts, load ? g.members.map((si) => load[studs[si].id] ?? 0) : null)) continue

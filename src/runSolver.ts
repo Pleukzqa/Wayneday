@@ -1,6 +1,7 @@
 import { getLang } from './shared/i18n.ts'
 import type { CountResult } from './shared/solver.ts'
 import type { Explanation } from './shared/explain.ts'
+import type { AdjustOption } from './shared/adjust.ts'
 import type { RepairSwap, StudentOption } from './shared/students.ts'
 import type { Assignment, MemberResponse, PresenterAssignment, Roster, SessionConfig, StudentAssignment } from './shared/types.ts'
 import type { WorkerRequest } from './solver.worker.ts'
@@ -51,3 +52,7 @@ export const repairInBackground = (config: SessionConfig, responses: Record<stri
 
 export const rearrangeStudents = (config: SessionConfig, responses: Record<string, MemberResponse>, assignments: Assignment[], seed: number) =>
   run<StudentsResult>({ kind: 'students', lang: getLang(), config, responses, assignments, seed })
+
+/** Change the school's roster (or `start`) with as few trades as possible: a few options, fewest trades first. */
+export const adjustInBackground = (config: SessionConfig, responses: Record<string, MemberResponse>, start: StudentAssignment[], pinned?: string[], from?: string) =>
+  run<AdjustOption[]>({ kind: 'adjust', lang: getLang(), config, responses, start, pinned, from })

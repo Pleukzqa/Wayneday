@@ -4,6 +4,7 @@ import { useUnsaved } from '../unsaved.ts'
 import { googleClientId, preloadGoogle } from '../google.ts'
 import { t } from '../shared/i18n.ts'
 import { exportCsv, exportPng, exportToDrive, exportXlsx, personTable } from '../export.ts'
+import { SchoolChanges, SchoolOptions } from './SchoolRoster.tsx'
 import { findArrangements, rearrangeStudents, repairInBackground, type RepairResult } from '../runSolver.ts'
 import { buildAiPrompt, importAiResult } from '../shared/ai.ts'
 import { addDays, changeableFrom, shortDate } from '../shared/dates.ts'
@@ -388,10 +389,12 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
             </div>
           )}
           <div className="row wrap">
-            <button className="primary" disabled={running !== null || (hospital && !config.noDuty && config.duty.length === 0)} onClick={() => void find()}>
+            <button className={config.baseline ? '' : 'primary'} disabled={running !== null || (hospital && !config.noDuty && config.duty.length === 0)} onClick={() => void find()}>
               {running === 'find'
                 ? `⏳ ${t('Finding arrangements…')}`
-                : options || preview
+                : config.baseline
+                  ? `✨ ${t('Arrange from scratch instead')}`
+                  : options || preview
                   ? `🔄 ${t('Find different arrangements')}`
                   : practice
                     ? `🧪 ${t('Try arrangements (practice)')}`
@@ -403,6 +406,21 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
               </button>
             )}
           </div>
+          {config.baseline && (
+            <SchoolOptions
+              config={config}
+              responses={responses}
+              pickedName={preview?.name}
+              onPick={(students, name) => {
+                setPreview({ roster: { assignments: [], students, presenters: [] }, source: 'manual', notes: [], name })
+                setOptions(null)
+                setProblems(null)
+                setPicked(null)
+                setHistory([])
+                setEdit(null)
+              }}
+            />
+          )}
           {count && options && <p className="small count-line">{countText(count, options.length)}</p>}
           {options && options.length > 0 && (
             <div className="options" role="radiogroup" aria-label={t("Arrangements")}>
@@ -649,6 +667,7 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
           )}</span>
         </div>
       )}
+      {config.baseline && shown && <SchoolChanges config={config} students={shown.students} />}
       {me.isHost && shown && hasStudents && <RosterAlerts config={config} responses={responses} roster={shown} label={preview || edit ? t('the roster on screen') : t('the published roster')} />}
       {repair && schedule && !preview && (
         <RepairPlan

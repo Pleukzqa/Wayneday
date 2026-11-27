@@ -314,6 +314,7 @@ function cleanConfig(raw: unknown): SessionConfig {
         })()
       : {}),
     ...(order(c.priorities, HOST_PRIORITIES) ? { priorities: order(c.priorities, HOST_PRIORITIES) } : {}),
+    ...(c.anyKind === true ? { anyKind: true } : {}),
   }
 }
 

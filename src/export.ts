@@ -4,7 +4,8 @@ import { endDays } from './shared/calendar.ts'
 import { addDays, dateRange, shortDate, weekday } from './shared/dates.ts'
 import { buildProblem, statsFor } from './shared/solver.ts'
 import { studentExposure, studentSummaryTable } from './shared/students.ts'
-import type { Assignment, MemberResponse, Roster, SessionConfig } from './shared/types.ts'
+import { schoolTable, tradeLines, tradesBetween } from './shared/adjust.ts'
+import type { Assignment, MemberResponse, Roster, SessionConfig, StudentAssignment } from './shared/types.ts'
 
 export { cellIds, cellNames, columnsFor, presenterParts, type Column } from './shared/columns.ts'
 import { cellNames, columnsFor } from './shared/columns.ts'
@@ -138,6 +139,45 @@ export async function exportXlsx(config: SessionConfig, responses: Record<string
   if (config.rosterMode === 'generate') add('By person', personTable(config, responses, roster))
   const buf = await wb.xlsx.writeBuffer()
   await download(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${fileBase(config)}.xlsx`)
+}
+
+/** The roster in the school's layout (week blocks, a row per student), changed cells in yellow, and the trades. */
+export async function exportSchoolXlsx(config: SessionConfig, students: StudentAssignment[]) {
+  const { default: ExcelJS } = await import('exceljs')
+  const wb = new ExcelJS.Workbook()
+  const ws = wb.addWorksheet('Roster')
+  const yellow = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFFFF2A8' } }
+  ws.addRow([config.title]).font = { bold: true, size: 14 }
+  for (const week of schoolTable(config, students)) {
+    ws.addRow([])
+    const dateRow = ws.addRow(['', ...week.cols.map((c) => shortDate(c.date))])
+    dateRow.font = { bold: true }
+    ws.addRow(['', ...week.cols.map((c) => c.label)]).font = { italic: true }
+    // Merge each date's header across its columns.
+    let first = 2
+    week.cols.forEach((c, i) => {
+      const last = i === week.cols.length - 1 || week.cols[i + 1].date !== c.date
+      if (last) {
+        if (i + 2 > first) ws.mergeCells(dateRow.number, first, dateRow.number, i + 2)
+        first = i + 3
+      }
+    })
+    for (const r of week.rows) {
+      const row = ws.addRow([r.name, ...r.cells])
+      r.changed.forEach((ch, i) => {
+        if (ch) row.getCell(i + 2).fill = yellow
+      })
+    }
+  }
+  ws.getColumn(1).width = 28
+  for (let c = 2; c <= ws.columnCount; c++) ws.getColumn(c).width = 12
+  const lines = tradeLines(config, tradesBetween(config.baseline?.students ?? students, students))
+  const ch = wb.addWorksheet('Changes')
+  ch.addRow(['Changes from the school roster']).font = { bold: true }
+  for (const l of lines) ch.addRow([l])
+  ch.getColumn(1).width = 100
+  const buf = await wb.xlsx.writeBuffer()
+  await download(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${fileBase(config)}-school.xlsx`)
 }
 
 export async function exportPng(el: HTMLElement, config: SessionConfig) {
