@@ -3,39 +3,7 @@ import { test } from 'node:test'
 import { examClash, examNear, shiftPoints } from './calendar.ts'
 import { buildAiPrompt } from './ai.ts'
 import { arrangeStudents, placeKey, studentCellIssues, studentOccs } from './students.ts'
-import { DEFAULT_STUDENTS, type SessionConfig } from './types.ts'
-
-/** An ER week like a school's: day 08–16 (Thursday split 08–12 / 12–16) and evening 16–24, synthetic students. */
-export function erWeek(): SessionConfig {
-  const all = [0, 1, 2, 3, 4, 5, 6]
-  return {
-    title: 'ER',
-    rosterMode: 'hospital',
-    noDuty: true,
-    duty: [],
-    presentationOverrides: [],
-    startDate: '2026-12-21',
-    endDate: '2026-12-27',
-    holidays: [],
-    jobs: [{ id: 'er', name: 'ER' }],
-    shifts: [
-      { id: 'day', name: 'Day', start: '08:00', end: '16:00', days: [0, 1, 2, 3, 5, 6], requirements: [{ id: 'p', jobId: 'er', memberType: 'any', count: 2, min: 2 }] },
-      { id: 'am', name: 'Thu AM', start: '08:00', end: '12:00', days: [4], requirements: [{ id: 'p', jobId: 'er', memberType: 'any', count: 2, min: 2 }] },
-      { id: 'pm', name: 'Thu PM', start: '12:00', end: '16:00', days: [4], requirements: [{ id: 'p', jobId: 'er', memberType: 'any', count: 2, min: 2 }] },
-      { id: 'eve', name: 'Evening', start: '16:00', end: '24:00', days: all, requirements: [{ id: 'p', jobId: 'er', memberType: 'any', count: 2, min: 2 }] },
-    ],
-    overrides: [],
-    members: Array.from({ length: 8 }, (_, i) => ({ id: `s${i}`, name: `Student ${i}`, type: 'student' as const, jobs: [] })),
-    students: { ...DEFAULT_STUDENTS, auto: true, points: { on: true, weekday: 1, weekend: 2 } },
-    presentations: [],
-    extraConditions: '',
-    exams: [
-      { id: 'e1', name: 'Written', date: '2026-12-24', start: '08:00', end: '12:00', weight: 2 },
-      { id: 'e2', name: 'OSCE', date: '2026-12-25', start: '08:00', end: '16:00', weight: 3 },
-      { id: 'e3', name: 'Long case', date: '2026-12-28', start: '08:00', end: '12:00', weight: 2 },
-    ],
-  }
-}
+import { erWeek } from './fixtures.ts'
 
 test('exams: shifts that overlap one have no student places; resting hours before one block more', () => {
   const c = erWeek()

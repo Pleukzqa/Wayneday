@@ -9,8 +9,10 @@ import { examClash, examNear, examPoints, shiftPoints, shiftRuns, shiftSpan } fr
 import { addDays, dayDiff, shortDate, weekday } from './dates.ts'
 import { t } from './i18n.ts'
 import { avoidLevel, busyOnShift, placeKey, studentResponse } from './students.ts'
+import { personalMultipliers, raised } from './priorities.ts'
 import {
   coversJob,
+  dutyOf,
   fullOrder,
   HOST_PRIORITIES,
   lockKey,
@@ -24,7 +26,21 @@ import {
 
 /** Weight of each place in the host's order (most important first) and in a person's own order. */
 export const HOST_WEIGHTS = [8, 4, 2, 1]
-export const PERSONAL_WEIGHTS = [2, 1.5, 1, 0.75, 0.5]
+/** How much each personal wish counts before a person's own order scales it (see personalMultipliers). */
+export const PERSONAL_BASE: Record<PersonalPriority, number> = {
+  days: 2,
+  exams: 1.5,
+  keep: 1,
+  spacing: 0.75,
+  pattern: 0.5,
+  companions: 1,
+  friends: 0.5,
+  places: 0.5,
+  weekends: 0.5,
+  evenings: 0.5,
+  fair: 0.5,
+  doctors: 0.5,
+}
 
 /** Cost units: a day asked off by level (✕ is never added, only cleared), one trade, one changed shift… */
 const DAY_COST = [0, 1, 3, 8]
@@ -34,6 +50,10 @@ const THREE_WAY_COST = 2.5
 const KEEP_COST = 0.5
 const SPACING_COST = 1
 const OWN_FAIR_COST = 0.5
+const PATTERN_COST = 0.5
+const PLACE_COST = 0.5
+const REPEAT_COST = 1
+const FRIEND_COST = 1
 const FAIR_COST = 0.5
 const HEAVY_COST = 1
 const EXAM_LOAD_COST = 0.25
@@ -97,6 +117,12 @@ interface Cell {
   examPts: number
   heavy: boolean
   kind: string
+  weekend: boolean
+  evening: boolean
+  /** Residents and staff on duty then. */
+  workers: string[]
+  /** Date and shift slot: students in the same room are on duty together. */
+  room: string
   tradable: boolean
 }
 
@@ -109,8 +135,16 @@ export function hostWeights(config: SessionConfig): Record<HostPriority, number>
   return weightsOf(fullOrder(config.priorities, HOST_PRIORITIES), HOST_WEIGHTS)
 }
 
-export function personalWeights(r: MemberResponse | undefined): Record<PersonalPriority, number> {
-  return weightsOf(fullOrder(r?.priorities, PERSONAL_PRIORITIES), PERSONAL_WEIGHTS)
+/** Wishes that only count for someone who moved them up: the school's roster isn't changed for them otherwise. */
+const OPT_IN: PersonalPriority[] = ['pattern', 'companions', 'weekends', 'evenings', 'doctors']
+
+/**
+ * How much each wish counts for one person: its base weight × how far up or down their own order put it (the
+ * opt-in ones only by how far they moved them up).
+ */
+export function personalWeights(config: SessionConfig, r: MemberResponse | undefined): Record<PersonalPriority, number> {
+  const mul = personalMultipliers(config, r)
+  return Object.fromEntries(PERSONAL_PRIORITIES.map((p) => [p, PERSONAL_BASE[p] * (OPT_IN.includes(p) ? raised(mul[p]) : mul[p])])) as Record<PersonalPriority, number>
 }
 
 /**
@@ -130,7 +164,9 @@ export function adjustRoster(
   const from = settings.from ?? ''
   const pinned = new Set(start.pinned ?? [])
   const resp = studs.map((m) => studentResponse(config, responses, m.id))
-  const own = studs.map((m) => personalWeights(responses[m.id]))
+  const own = studs.map((m) => personalWeights(config, responses[m.id]))
+  const duty = dutyOf(config)
+  const period = dayDiff(config.startDate, config.endDate) + 1
   const host = hostWeights(config)
 
   // The cells: every student place as it stands; only their owners change.
@@ -152,6 +188,10 @@ export function adjustRoster(
       examPts: examPoints(config, x.shiftId, x.date),
       heavy: isHeavy(config, x.shiftId, x.date),
       kind: shiftKind(config, x),
+      weekend: [0, 6].includes(weekday(x.date)) || config.holidays.includes(x.date),
+      evening: Boolean(shift) && (shift!.start >= '16:00' || span.end > 1440),
+      workers: duty.filter((a) => a.date === x.date && a.shiftId === x.shiftId).map((a) => a.memberId),
+      room: `${x.date}|${x.shiftId}`,
       tradable: Boolean(shift) && !clash && x.date >= from && !pinned.has(lockKey.student(x)) && shiftRuns(config, shift!, x.date),
     }
   })
@@ -176,13 +216,27 @@ export function adjustRoster(
   }
   let held = mine()
 
-  /** One person's own cost from the cells they'd hold: their days, exams, kept shifts, spacing and share. */
+  const likes = studs.map((m) => new Set(responses[m.id]?.likes ?? []))
+  // Weekend and evening shifts in all never change (the places don't): neither does each person's fair share.
+  const studentsWith = held.filter((l) => l.length).length || 1
+  const meanWeekend = cells.filter((c) => c.weekend && owner[c.i] >= 0).length / studentsWith
+  const meanEvening = cells.filter((c) => c.evening && owner[c.i] >= 0).length / studentsWith
+
+  /**
+   * One person's own cost from the cells they'd hold: their days off, exams, kept shifts, spacing, pattern, places,
+   * weekends, evenings, share of points and the residents/staff they meet (companions and friends are by pairs).
+   */
   const personCost = (p: number, list: number[], meanPts: number) => {
     const w = own[p]
     let days = 0
     let exams = 0
     let keep = 0
     let pts = 0
+    let places = 0
+    let weekends = 0
+    let evenings = 0
+    let doctors = 0
+    const seen = new Set<string>()
     const left = new Map(basePlaces[p])
     for (const ci of list) {
       const c = cells[ci]
@@ -190,6 +244,13 @@ export function adjustRoster(
       days += lv < 0 ? UNAVAILABLE_COST : DAY_COST[lv]
       exams += c.examPts
       pts += c.pts
+      if (likes[p].size && !likes[p].has(c.jobId ?? '')) places += PLACE_COST
+      if (c.weekend) weekends++
+      if (c.evening) evenings++
+      for (const d of c.workers) {
+        if (seen.has(d)) doctors++
+        seen.add(d)
+      }
       const k = placeKey(c)
       const n = left.get(k) ?? 0
       if (n > 0) left.set(k, n - 1)
@@ -199,10 +260,81 @@ export function adjustRoster(
     let spacing = 0
     for (let i = 1; i < ds.length; i++) if (ds[i] - ds[i - 1] <= 1) spacing += SPACING_COST
     for (let i = 2; i < ds.length; i++) if (ds[i] - ds[i - 1] === 2 && ds[i - 1] - ds[i - 2] === 2) spacing += SPACING_COST / 2
+    // Spread out: no gap much longer than an even spread; grouped: shifts in pairs at their shortest gap.
+    let pattern = 0
+    if (ds.length > 1) {
+      const gaps = ds.slice(1).map((d, i) => d - ds[i])
+      if (resp[p].preference === 'dense') pattern = ds.filter((_, i) => gaps[i - 1] !== resp[p].minInterval && gaps[i] !== resp[p].minInterval).length * PATTERN_COST
+      else pattern = gaps.filter((g) => g > (2 * period) / ds.length).length * PATTERN_COST
+    }
     const fair = Math.max(0, pts - meanPts) * OWN_FAIR_COST
+    const share = Math.max(0, weekends - meanWeekend) * w.weekends + Math.max(0, evenings - meanEvening) * w.evenings
     // ✕ is a rule, not a preference: it counts in full whatever their order.
     const hard = list.reduce((n, ci) => n + (level(p, cells[ci].date) < 0 ? UNAVAILABLE_COST : 0), 0)
-    return hard + w.days * (days - hard) + w.exams * exams + w.keep * keep + w.spacing * spacing + w.fair * fair
+    return (
+      hard +
+      w.days * (days - hard) +
+      w.exams * exams +
+      w.keep * keep +
+      w.spacing * spacing +
+      w.pattern * pattern +
+      w.places * places +
+      share +
+      w.fair * fair +
+      w.doctors * doctors * REPEAT_COST
+    )
+  }
+
+  // Students on duty together, by pairs: the same companion again costs those who want different ones; a friend
+  // never met costs those who picked them.
+  const friendOf = studs.map((m) => new Set((responses[m.id]?.friends ?? []).map((id) => pIndex.get(id)).filter((x): x is number => x !== undefined)))
+  const pairKey = (p: number, q: number) => (p < q ? p * P + q : q * P + p)
+  const pairCost = (p: number, q: number, n: number) =>
+    (own[p].companions + own[q].companions) * Math.max(0, n - 1) * REPEAT_COST +
+    (friendOf[p].has(q) && n === 0 ? own[p].friends * FRIEND_COST : 0) +
+    (friendOf[q].has(p) && n === 0 ? own[q].friends * FRIEND_COST : 0)
+  let rooms = new Map<string, number[]>()
+  let together = new Map<number, number>()
+  const countPairs = () => {
+    if (!own.some((w) => w.companions > 0) && !friendOf.some((f) => f.size > 0)) return 0
+    rooms = new Map()
+    owner.forEach((p, ci) => p >= 0 && rooms.set(cells[ci].room, [...(rooms.get(cells[ci].room) ?? []), p]))
+    together = new Map()
+    for (const ps of rooms.values()) for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) together.set(pairKey(ps[i], ps[j]), (together.get(pairKey(ps[i], ps[j])) ?? 0) + 1)
+    let total = 0
+    for (const [k, n] of together) total += pairCost(Math.floor(k / P), k % P, n)
+    // Friends who are never together.
+    friendOf.forEach((fs, p) => fs.forEach((q) => !together.has(pairKey(p, q)) && (total += own[p].friends * FRIEND_COST)))
+    return total
+  }
+  let pairsTotal = countPairs()
+  /** How the pair cost changes when owners move round a cycle of cells. */
+  const pairsOn = own.some((w) => w.companions > 0) || friendOf.some((f) => f.size > 0)
+  const pairsDelta = (cycle: number[], owners: number[]) => {
+    if (!pairsOn) return 0
+    const change = new Map<number, number>()
+    const affected = new Set(cycle.map((ci) => cells[ci].room))
+    for (const room of affected) {
+      const before = rooms.get(room) ?? []
+      // Who is in the room afterwards: each cell of the cycle in this room gets its new owner.
+      const after = [...before]
+      cycle.forEach((ci, k) => {
+        if (cells[ci].room !== room) return
+        after.splice(after.indexOf(owners[k]), 1, owners[(k - 1 + cycle.length) % cycle.length])
+      })
+      const bump = (ps: number[], d: number) => {
+        for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) if (ps[i] !== ps[j]) change.set(pairKey(ps[i], ps[j]), (change.get(pairKey(ps[i], ps[j])) ?? 0) + d)
+      }
+      bump(before, -1)
+      bump(after, 1)
+    }
+    let d = 0
+    for (const [k, dn] of change) {
+      if (!dn) continue
+      const n = together.get(k) ?? 0
+      d += pairCost(Math.floor(k / P), k % P, n + dn) - pairCost(Math.floor(k / P), k % P, n)
+    }
+    return d
   }
 
   const totals = (lists: number[][]) => {
@@ -225,7 +357,7 @@ export function adjustRoster(
   let vectors = totals(held)
   const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0)
   /** Everything weighed together (trades are counted as they're made). */
-  const costNow = () => host.requests * sum(personal) + globalCost(vectors)
+  const costNow = () => host.requests * (sum(personal) + pairsTotal) + globalCost(vectors)
 
   /** May person p take cell `to`, giving up cell `give` (and holding `list` otherwise)? */
   // Whether each person may ever hold each cell (their ✕ days, places and busy times), worked out once.
@@ -275,7 +407,7 @@ export function adjustRoster(
     const lists = new Map<number, number[]>()
     for (const p of owners) lists.set(p, held[p].filter((ci) => !cycle.includes(ci)))
     cycle.forEach((ci, k) => lists.get(owners[(k - 1 + cycle.length) % cycle.length])!.push(ci))
-    let req = sum(personal)
+    let req = sum(personal) + pairsTotal + pairsDelta(cycle, owners)
     const v = { pts: [...vectors.pts], heavy: [...vectors.heavy], examLoad: [...vectors.examLoad] }
     for (const [p, l] of lists) {
       req += personCost(p, l, meanPts) - personal[p]
@@ -326,6 +458,7 @@ export function adjustRoster(
     apply(best.cycle)
     personal = held.map((l, p) => personCost(p, l, meanPts))
     vectors = totals(held)
+    pairsTotal = countPairs()
     current = costNow()
     states.push({ trades: [...trades], owner: [...owner] })
   }

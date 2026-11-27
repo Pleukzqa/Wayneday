@@ -5,8 +5,9 @@
 import { endDays, EXAM_AFTER, EXAM_BEFORE, presentationOn, reqCount, ruleSources, shiftRuns, sourceMatches } from './calendar.ts'
 import { dateRange, WEEKDAYS } from './dates.ts'
 import { responseFor } from './scoring.ts'
+import { personalOrder } from './priorities.ts'
 import { equalShare, equalTargets, rosterAlerts, shareGroups } from './students.ts'
-import { ANY_SHIFT, coversJob, dutyOf, LAST_NIGHT, type Concern, type SwapRequest, presentationPoints, presenterTypes, type DaysBack, type Assignment, type PresenterSource, type MemberResponse, type PresenterAssignment, type Roster, type SessionConfig, type StudentAssignment } from './types.ts'
+import { ANY_SHIFT, coversJob, dutyOf, LAST_NIGHT, type Concern, type SwapRequest, presentationPoints, presenterTypes, type DaysBack, type Assignment, type PresenterSource, type MemberResponse, type PersonalPriority, type PresenterAssignment, type Roster, type SessionConfig, type StudentAssignment } from './types.ts'
 
 export const AI_FORMAT_TAG = 'wayneday-roster'
 
@@ -289,6 +290,21 @@ export function buildAiPrompt(config: SessionConfig, responses: Record<string, M
   return lines.join('\n')
 }
 
+const PRIORITY_WORDS: Record<PersonalPriority, string> = {
+  days: 'their days asked off',
+  exams: 'no shifts right before or after exams',
+  keep: 'keeping their shifts as the school set them',
+  spacing: 'days between shifts',
+  pattern: 'their spread-out / grouped pattern',
+  companions: 'different fellow students each shift',
+  friends: 'shifts with their friends',
+  places: 'the places they like',
+  weekends: 'no more weekends than their share',
+  evenings: 'no more evening/night shifts than their share',
+  fair: 'no more points than their share',
+  doctors: 'different residents and staff each shift',
+}
+
 function personLine(
   config: SessionConfig,
   responses: Record<string, MemberResponse>,
@@ -312,6 +328,13 @@ function personLine(
     if (dates.length) parts.push(`${['', 'would rather avoid', 'should avoid (important)', 'must try hardest to avoid'][level]}: ${dates.join(', ')}`)
   }
   if (r.locks.length) parts.push(`MUST work ${r.locks.map((l) => `${shiftName(l.shiftId)} on ${l.date}`).join(', ')}`)
+  if (m.type === 'student') {
+    const name = (x: string) => config.members.find((y) => y.id === x)?.name ?? x
+    if (r.friends?.length) parts.push(`would like shifts with: ${r.friends.map(name).join(', ')}`)
+    if (r.likes?.length) parts.push(`would like to be in: ${r.likes.map(job).join(', ')}`)
+    if (r.offer?.length) parts.push(`happy to take a shift on: ${r.offer.join(', ')}`)
+    if (r.priorities?.length) parts.push(`what matters most to them, in order: ${personalOrder(config, r).map((p) => PRIORITY_WORDS[p]).join(' > ')}`)
+  }
   if (r.note.trim()) parts.push(`note: "${r.note.trim()}"`)
   return `- "${m.name}": ${parts.join('; ')}`
 }
