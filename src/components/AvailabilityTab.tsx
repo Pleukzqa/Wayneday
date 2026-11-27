@@ -203,6 +203,15 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
   const iAnswer = Boolean(me.memberId && answering.some((m) => m.id === me.memberId))
   const mine = me.memberId && iAnswer ? respOf(me.memberId) : null
   const holidays = new Set(config.holidays)
+  // Students' shifts are the unit, not days: two on the same day (08–16 then 16–24) can be fine. Residents and staff
+  // that Wayneday schedules work one shift a day.
+  const minGapAllowed = hospital ? 0 : 1
+  const gapText = (n: number) =>
+    n === 0
+      ? t('Two shifts on the same day are OK, back to back (e.g. 08–16 then 16–24).')
+      : n === 1
+        ? t('Consecutive days are OK.')
+        : t('e.g. a shift on the 1st means the next is on the {d}th at the earliest.', { d: n + 1 })
   const shiftShort = (id: string) => config.shifts.find((s) => s.id === id)?.name.slice(0, 5) ?? '?'
 
   function undo() {
@@ -303,30 +312,39 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
             </div>
             <label className="inline">{t("At least")} <input
                 type="number"
-                min={1}
+                min={minGapAllowed}
                 max={60}
                 value={mine.minInterval}
                 disabled={!canEdit(me.memberId)}
-                onChange={(e) => setPref((r) => ({ ...r, minInterval: Math.max(1, Number(e.target.value) || 1) }))}
+                onChange={(e) => setPref((r) => ({ ...r, minInterval: Math.max(minGapAllowed, Math.floor(Number(e.target.value)) || 0) }))}
               /> {t("days between shifts")}</label>
           </div>
           <p className="muted small">
-            {mine.minInterval === 1 ? t("Consecutive days are OK.") : `e.g. a shift on the 1st means the next is the ${mine.minInterval + 1}th at the earliest.`}{' '} {t(
-              "Spread-out preferences are given priority; grouped shifts are packed as close as your interval allows."
-            )}</p>
-          <label>{t("Note for the host")} <input
-              value={mine.note}
-              disabled={!canEdit(me.memberId)}
-              placeholder={t("e.g. exam on the 14th")}
-              onChange={(e) => update(me.memberId!, (r) => ({ ...r, note: e.target.value }))}
-            />
-          </label>
+            {gapText(mine.minInterval)}{' '}
+            {t('Spread-out preferences are given priority; grouped shifts are packed as close as your interval allows.')}
+          </p>
         </section>
       )}
       {mine && me.memberId && config.baseline && (
         <MySchoolShifts config={config} memberId={me.memberId} r={mine} editable={canEdit(me.memberId)} set={setPref} />
       )}
       {mine && me.memberId && myType === 'student' && <MyPriorities config={config} r={mine} editable={canEdit(me.memberId)} set={setPref} />}
+      {mine && me.memberId && (
+        <section className="card">
+          <h2>💬 {t('Anything else?')}</h2>
+          <label>
+            <span className="muted small">{t('Needs or concerns the options above don’t cover — the hosts read every one, and the AI hand-off includes them.')}</span>
+            <textarea
+              rows={3}
+              maxLength={1000}
+              value={mine.note}
+              disabled={!canEdit(me.memberId)}
+              placeholder={t('e.g. I’d like 24/12 evening off to travel home; I’m happy to do two shifts in a row on weekends; please not with the same group every time')}
+              onChange={(e) => update(me.memberId!, (r) => ({ ...r, note: e.target.value }))}
+            />
+          </label>
+        </section>
+      )}
       <section className="card">
         <div className="row wrap between">
           <h2>{t("🗓️ Availability")}</h2>
@@ -564,11 +582,11 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
                             <td>
                               <input
                                 type="number"
-                                min={1}
+                                min={minGapAllowed}
                                 max={60}
                                 aria-label={t('Min interval')}
                                 value={r.minInterval}
-                                onChange={(e) => editAnswer(m.id, (x) => ({ ...x, minInterval: Math.max(1, Number(e.target.value) || 1) }))}
+                                onChange={(e) => editAnswer(m.id, (x) => ({ ...x, minInterval: Math.max(minGapAllowed, Math.floor(Number(e.target.value)) || 0) }))}
                               />
                             </td>
                           </>

@@ -531,3 +531,22 @@ export function MyPriorities({
     </section>
   )
 }
+
+/** Hosts, Roster tab: what people wrote that the options don't cover, to keep in mind (or hand to the AI). */
+export function StudentNotes({ config, responses }: { config: SessionConfig; responses: Record<string, MemberResponse> }) {
+  const notes = config.members.map((m) => ({ m, note: responses[m.id]?.note?.trim() ?? '' })).filter((x) => x.note)
+  if (!notes.length) return null
+  return (
+    <section className="card">
+      <h2>💬 {t('Notes from everyone ({n})', { n: notes.length })}</h2>
+      <p className="muted small">{t('Needs the options don’t cover. Wayneday can’t read these: check the roster against them, swap by hand, or use the AI hand-off (it includes them).')}</p>
+      <ul className="small">
+        {notes.map(({ m, note }) => (
+          <li key={m.id}>
+            <strong>{m.name}:</strong> <span className="pre-line">{note}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}

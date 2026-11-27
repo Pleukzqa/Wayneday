@@ -251,6 +251,10 @@ for (const [kind, makeStore] of stores) {
       await call('PUT', `/sessions/${code}/responses/m`, { body: { offer: ['2026-12-09', 'x', '2026-12-08'], priorities: ['pattern', 'keep'] }, bearer: m })
       const r = (await call('GET', `/sessions/${code}`)).body.session.responses.m
       assert.deepEqual(r.offer, ['2026-12-08', '2026-12-09'])
+      await call('PUT', `/sessions/${code}/responses/m`, { body: { minInterval: 0, note: 'Two in a row is fine' }, bearer: m })
+      const again = (await call('GET', `/sessions/${code}`)).body.session.responses.m
+      assert.equal(again.minInterval, 0, 'same-day shifts allowed')
+      assert.equal(again.note, 'Two in a row is fine')
       assert.deepEqual(r.priorities, ['pattern', 'days', 'exams', 'spacing', 'companions', 'doctors'], 'unknown wishes dropped')
     })
 

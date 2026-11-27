@@ -1092,4 +1092,11 @@ export const TH: Record<string, string> = {
   "Different friends on each shift": "ได้อยู่เวรกับเพื่อนไม่ซ้ำกัน",
   "Different residents and staff each shift": "ได้เจอแพทย์ประจำบ้านและอาจารย์ไม่ซ้ำกัน",
   "Put these in your order, most important first. What you move up counts more for you when shifts are arranged or traded, what you move down counts less. ✕ days always count in full.": "เรียงตามลำดับของคุณ สำคัญที่สุดอยู่บน สิ่งที่เลื่อนขึ้นจะมีน้ำหนักมากขึ้นสำหรับคุณเวลาจัดหรือแลกเวร สิ่งที่เลื่อนลงจะมีน้ำหนักน้อยลง วัน ✕ นับเต็มเสมอ",
+  "Two shifts on the same day are OK, back to back (e.g. 08–16 then 16–24).": "อยู่สองเวรในวันเดียวกันได้ ต่อกันเลย (เช่น 08–16 แล้วต่อ 16–24)",
+  "e.g. a shift on the 1st means the next is on the {d}th at the earliest.": "เช่น อยู่เวรวันที่ 1 เวรถัดไปเร็วที่สุดคือวันที่ {d}",
+  "Anything else?": "มีอะไรเพิ่มเติมไหม?",
+  "Needs or concerns the options above don’t cover — the hosts read every one, and the AI hand-off includes them.": "ความต้องการหรือข้อกังวลที่ตัวเลือกด้านบนไม่ครอบคลุม — ผู้จัดอ่านทุกข้อ และส่งต่อให้ AI ด้วย",
+  "e.g. I’d like 24/12 evening off to travel home; I’m happy to do two shifts in a row on weekends; please not with the same group every time": "เช่น ขอหยุดเย็นวันที่ 24/12 เพื่อเดินทางกลับบ้าน; อยู่สองเวรติดกันวันเสาร์–อาทิตย์ได้; ไม่อยากอยู่กับกลุ่มเดิมทุกครั้ง",
+  "Notes from everyone ({n})": "ข้อความจากทุกคน ({n})",
+  "Needs the options don’t cover. Wayneday can’t read these: check the roster against them, swap by hand, or use the AI hand-off (it includes them).": "ความต้องการที่ตัวเลือกไม่ครอบคลุม Wayneday อ่านข้อความเหล่านี้เองไม่ได้: ตรวจตารางเทียบกับข้อความ แลกเวรด้วยตัวเอง หรือใช้การส่งต่อให้ AI (มีข้อความเหล่านี้อยู่แล้ว)",
 }

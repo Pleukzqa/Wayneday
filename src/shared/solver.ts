@@ -100,7 +100,11 @@ export function buildProblem(config: SessionConfig, responses: Record<string, Me
     }
   })
   const members = config.members
-  const resp = members.map((m) => responseFor(responses, m.id))
+  // Residents and staff work one shift a day: an interval of 0 (fine for student shifts) counts as 1 here.
+  const resp = members.map((m) => {
+    const r = responseFor(responses, m.id)
+    return r.minInterval < 1 ? { ...r, minInterval: 1 } : r
+  })
   const unavailable = resp.map(
     (r) => new Set(r.unavailable.map((d) => dayIndex.get(d)).filter((x): x is number => x !== undefined)),
   )

@@ -239,7 +239,8 @@ export function adjustRoster(
     }
     const ds = list.map((ci) => cells[ci].day).sort((a, b) => a - b)
     let spacing = 0
-    for (let i = 1; i < ds.length; i++) if (ds[i] - ds[i - 1] <= 1) spacing += SPACING_COST
+    // Shifts on the same or the next day: hard going, unless they asked for grouped shifts.
+    if (resp[p].preference !== 'dense') for (let i = 1; i < ds.length; i++) if (ds[i] - ds[i - 1] <= 1) spacing += SPACING_COST
     for (let i = 2; i < ds.length; i++) if (ds[i] - ds[i - 1] === 2 && ds[i - 1] - ds[i - 2] === 2) spacing += SPACING_COST / 2
     // Spread out: no gap much longer than an even spread; grouped: shifts in pairs at their shortest gap.
     let pattern = 0

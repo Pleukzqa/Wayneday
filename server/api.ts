@@ -322,7 +322,7 @@ function cleanResponse(raw: unknown): MemberResponse {
   const r = (raw ?? {}) as Record<string, unknown>
   return {
     preference: r.preference === 'dense' ? 'dense' : 'distributed',
-    minInterval: int(r.minInterval, 1, 60, 2),
+    minInterval: int(r.minInterval, 0, 60, 2),
     unavailable: [...new Set(arr(r.unavailable, 400).filter(isDate))],
     locks: arr(r.locks, 200)
       .map((l) => l as Record<string, unknown>)

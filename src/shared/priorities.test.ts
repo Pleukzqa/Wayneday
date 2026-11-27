@@ -57,3 +57,26 @@ test('fewest changes: different companions is never a reason to swap, not even w
   assert.equal(adjustRoster(c, Object.fromEntries(c.members.map((m) => [m.id, everyone])), { students: base }, { likeForLike: false }).length, 0)
   assert.equal(adjustRoster(c, {}, { students: base }, { likeForLike: false }).length, 0, 'nobody asked for anything: no trades')
 })
+
+test('shifts are the unit: someone who allows 0 days and wants grouped shifts can do 08–16 then 16–24 the same day', () => {
+  const c = erWeek()
+  c.exams = []
+  c.students = { ...c.students, auto: false, shiftsPerStudent: 3 }
+  for (const s of c.shifts) s.requirements = s.requirements.map((r) => ({ ...r, min: 0 }))
+  const sameDay = (xs: StudentAssignment[], id: string) => {
+    const ds = xs.filter((x) => x.memberId === id).map((x) => x.date)
+    return ds.length - new Set(ds).size
+  }
+  let crammed = 0
+  for (let seed = 1; seed <= 3; seed++) {
+    const r = arrangeStudents(c, { s0: resp({ minInterval: 0, preference: 'dense' }) }, [], seed, 6000)
+    assert.ok(r.ok)
+    if (!r.ok) return
+    crammed += sameDay(r.students, 's0')
+    // Nobody else asked: never two shifts the same day, and no shifts overlap.
+    for (const m of c.members.filter((x) => x.id !== 's0')) assert.equal(sameDay(r.students, m.id), 0)
+    const mine = r.students.filter((x) => x.memberId === 's0')
+    for (const a of mine) for (const b of mine) if (a !== b && a.date === b.date) assert.notEqual(a.shiftId, b.shiftId)
+  }
+  assert.ok(crammed > 0, 'two shifts on one day at least once')
+})

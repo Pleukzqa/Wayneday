@@ -3,7 +3,8 @@ import { DEFAULT_RESPONSE, type MemberResponse } from './types.ts'
 
 export function responseFor(responses: Record<string, MemberResponse>, memberId: string): MemberResponse {
   const r = responses[memberId]
-  return r ? { ...DEFAULT_RESPONSE, ...r, minInterval: Math.max(1, Math.floor(r.minInterval || 1)) } : DEFAULT_RESPONSE
+  // 0 = two shifts on the same day are fine (student shifts, back to back).
+  return r ? { ...DEFAULT_RESPONSE, ...r, minInterval: Number.isFinite(r.minInterval) ? Math.max(0, Math.floor(r.minInterval)) : 1 } : DEFAULT_RESPONSE
 }
 
 export function rng(seed: number) {

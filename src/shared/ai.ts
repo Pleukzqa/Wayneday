@@ -313,7 +313,7 @@ function personLine(
     ...(m.type === 'student' ? (m.jobs.length ? [`only in: ${m.jobs.map(job).join(', ')}`] : []) : [m.jobs.length ? `can only do: ${m.jobs.map(job).join(', ')}` : 'can do any job']),
     ...(m.periods ?? []).map((p) => `only in ${job(p.jobId)} from ${p.from} to ${p.to}`),
     `prefers ${r.preference === 'distributed' ? 'shifts spread evenly across the period' : 'shifts grouped close together'}`,
-    `at least ${r.minInterval} day(s) between shift dates`,
+    r.minInterval === 0 ? 'two shifts on the same day are fine (back to back, never overlapping)' : `at least ${r.minInterval} day(s) between shift dates`,
   ]
   if (m.maxShifts != null) parts.push(`max ${m.maxShifts} shifts`)
   if (r.unavailable.length) parts.push(`UNAVAILABLE on ${[...r.unavailable].sort().join(', ')}`)
