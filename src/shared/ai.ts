@@ -2,7 +2,7 @@
 // The prompt carries the whole roster problem plus the current roster in the exact JSON the AI must answer with,
 // and importAiResult turns the reply back into a roster.
 
-import { endDays, presentationOn, reqCount, ruleSources, shiftRuns, sourceMatches } from './calendar.ts'
+import { endDays, EXAM_AFTER, EXAM_BEFORE, presentationOn, reqCount, ruleSources, shiftRuns, sourceMatches } from './calendar.ts'
 import { dateRange, WEEKDAYS } from './dates.ts'
 import { responseFor } from './scoring.ts'
 import { equalShare, equalTargets, rosterAlerts, shareGroups } from './students.ts'
@@ -165,6 +165,15 @@ export function buildAiPrompt(config: SessionConfig, responses: Record<string, M
                     ? `; these dates have their own points: ${Object.entries(config.datePoints ?? {}).sort().map(([d, v]) => `${d} = ${v}`).join(', ')}`
                     : ''
                 }. Keep every student's total points as equal as possible (after keeping their number of shifts equal)${st.points.presentations ? ", counting each student's presentation points too (whoever presents less should get heavier shifts)" : ''}.`
+              : '',
+            config.exams?.length
+              ? `Every student sits these exams: ${config.exams.map((e) => `"${e.name}" ${e.date} ${e.start}–${e.end} (difficulty ${e.weight})`).join(', ')}. No student may work a shift that overlaps an exam${
+                  config.examRest ? ` or ends less than ${config.examRest} hours before one starts` : ''
+                }; those shifts have no student places.${
+                  st.points?.on
+                    ? ` A shift close to an exam earns extra points: the exam's difficulty × ${EXAM_BEFORE.map(([h, s]) => `${s} if it ends within ${h} h before the exam`).join(', ')}, or × ${EXAM_AFTER[1]} if it starts within ${EXAM_AFTER[0]} h after the exam ends (the heaviest exam counts, they don't add up).`
+                    : ''
+                }`
               : '',
             st.avoidRepeatResident ? 'A student should not meet the same resident twice.' : '',
             st.avoidRepeatStaff ? 'A student should not meet the same staff member twice.' : '',

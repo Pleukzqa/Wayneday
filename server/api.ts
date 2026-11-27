@@ -263,6 +263,23 @@ function cleanConfig(raw: unknown): SessionConfig {
         .filter(([d]) => isDate(d))
         .map(([d, v]) => [d, num(v, 0, 100, 1)]),
     ),
+    ...(Array.isArray(c.exams) && c.exams.length
+      ? {
+          exams: arr(c.exams, 30)
+            .map((x) => x as Record<string, unknown>)
+            .filter((e) => isDate(e.date))
+            .map((e) => ({
+              id: str(e.id, 40) || id(),
+              name: str(e.name, 60) || 'Exam',
+              date: e.date as string,
+              start: time(e.start),
+              end: typeof e.end === 'string' && /^\d{2}:\d{2}$/.test(e.end) ? e.end : '16:00',
+              weight: num(e.weight, 0, 20, 2),
+            }))
+            .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)),
+        }
+      : {}),
+    ...(Number(c.examRest) > 0 ? { examRest: int(c.examRest, 0, 48, 0) } : {}),
   }
 }
 

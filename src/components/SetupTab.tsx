@@ -8,6 +8,7 @@ import { endDays, fmtPoints, reqCount, shiftHours } from '../shared/calendar.ts'
 import { t, weekdayLetter } from '../shared/i18n.ts'
 import ConfirmButton from './ConfirmButton.tsx'
 import { CalendarCard, JoinRequests, PresentationsCard, RosterModeCard, StudentsCard } from './SetupExtras.tsx'
+import { ExamsCard } from './Exams.tsx'
 import { uid, type SessionProps } from './props.ts'
 
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
@@ -505,6 +506,8 @@ export default function SetupTab({ code, session, me, mutate }: SessionProps) {
         <StudentsCard draft={draft} edit={edit} ro={ro} responses={session.responses} />
 
         <CalendarCard draft={draft} edit={edit} ro={ro} />
+
+        <ExamsCard draft={draft} edit={edit} ro={ro} />
 
         <section className="card">
           <h2 id="sec-other">📝 {t('Other conditions')}</h2>

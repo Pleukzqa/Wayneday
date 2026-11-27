@@ -225,6 +225,21 @@ export interface SessionConfig {
   extraConditions: string
   /** Points for a single date (e.g. 3 the day before an exam), replacing its weekday/weekend points. */
   datePoints?: Record<string, number>
+  /** Exams the students sit: no shift may overlap one, and shifts just before or after one count extra points. */
+  exams?: Exam[]
+  /** Hours free before an exam starts: no shift may end closer to it than this. Missing = 0 (only no overlap). */
+  examRest?: number
+}
+
+/** An exam every student sits. It may fall outside the roster's dates (e.g. the morning after the last day). */
+export interface Exam {
+  id: string
+  name: string
+  date: string
+  start: string // "08:00"
+  end: string // "12:00"
+  /** How hard it is, 1–5: the extra points for a shift right before it (shifts further away get a share of it). */
+  weight: number
 }
 
 export type Preference = 'distributed' | 'dense'

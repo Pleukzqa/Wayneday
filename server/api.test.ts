@@ -148,6 +148,29 @@ for (const [kind, makeStore] of stores) {
       assert.deepEqual(v.session.config.datePoints, { '2025-12-03': 3 })
     })
 
+    test('exams are kept (and cleaned), sorted by time', async () => {
+      const alice = await signIn('alice@example.com')
+      const { code } = (await call('POST', '/sessions', { body: {}, account: alice })).body
+      const v = (
+        await call('PUT', `/sessions/${code}/config`, {
+          account: alice,
+          body: {
+            exams: [
+              { id: 'b', name: 'OSCE', date: '2026-12-25', start: '08:00', end: '16:00', weight: '3' },
+              { id: 'a', name: '', date: '2026-12-24', start: '8am', end: 'noon', weight: 99 },
+              { id: 'c', name: 'No date', date: 'soon', start: '08:00', end: '12:00', weight: 1 },
+            ],
+            examRest: '10',
+          },
+        })
+      ).body
+      assert.deepEqual(v.session.config.exams, [
+        { id: 'a', name: 'Exam', date: '2026-12-24', start: '08:00', end: '16:00', weight: 20 },
+        { id: 'b', name: 'OSCE', date: '2026-12-25', start: '08:00', end: '16:00', weight: 3 },
+      ])
+      assert.equal(v.session.config.examRest, 10)
+    })
+
     test('long shifts, presenter sources and one-day presentations are kept (and cleaned)', async () => {
       const alice = await signIn('alice@example.com')
       const { code } = (await call('POST', '/sessions', { body: {}, account: alice })).body

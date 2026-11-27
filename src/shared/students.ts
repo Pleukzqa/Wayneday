@@ -4,7 +4,7 @@
 //   locks, minimum interval and spread/grouped preference;
 // - pick presenters for presentation rules, taking the required number from yesterday's shift first.
 
-import { fmtPoints, presentationOn, reqCount, reqMin, ruleSources, shiftPoints, shiftRuns, shiftSpan, shiftTimes, sourceMatches, sourceOffsets } from './calendar.ts'
+import { examClash, fmtPoints, presentationOn, reqCount, reqMin, ruleSources, shiftPoints, shiftRuns, shiftSpan, shiftTimes, sourceMatches, sourceOffsets } from './calendar.ts'
 import { t, weekdayShort } from './i18n.ts'
 import { addDays, dateRange, dayDiff, shortDate, weekday } from './dates.ts'
 import { preferenceCost, responseFor, rng, shuffled, sortedBy, variance } from './scoring.ts'
@@ -44,7 +44,8 @@ export function studentOccs(config: SessionConfig, assignments: Assignment[]): O
     const wd = weekday(date)
     const weekend = wd === 0 || wd === 6 || holidays.has(date)
     for (const shift of config.shifts) {
-      if (!shiftRuns(config, shift, date)) continue
+      // Every student sits the exams: a shift that clashes with one has no student places.
+      if (!shiftRuns(config, shift, date) || examClash(config, shift.id, date)) continue
       const workers = assignments.filter((a) => a.date === date && a.shiftId === shift.id).map((a) => a.memberId)
       const pts = shiftPoints(config, shift.id, date)
       const span = shiftSpan(shift)
@@ -1326,7 +1327,9 @@ export function studentCellIssues(
     for (const s of mine) {
       if (r.unavailable.includes(s.date)) add(placeKey(s), t('{name} is unavailable this day.', { name: m.name }))
       const o = occs.find((x) => x.date === s.date && x.shiftId === s.shiftId && (x.requirementId ?? '') === (s.requirementId ?? ''))
-      if (!o) add(placeKey(s), t('{name}: there’s no student place here.', { name: m.name }))
+      const exam = examClash(config, s.shiftId, s.date)
+      if (exam) add(placeKey(s), t('{name} has the exam “{exam}” then.', { name: m.name, exam: exam.name }))
+      else if (!o) add(placeKey(s), t('{name}: there’s no student place here.', { name: m.name }))
       else if (!canDo(m, o)) {
         const dated = (m.periods ?? []).find((p) => p.from <= s.date && s.date <= p.to)
         const place = config.jobs.find((j) => j.id === dated?.jobId)?.name
