@@ -248,10 +248,10 @@ for (const [kind, makeStore] of stores) {
       assert.deepEqual(v.session.config.baseline, { students: [baseline.students[0]], source: 'school.xlsx', importedAt: 5 })
       assert.deepEqual(v.session.config.priorities, ['trades', 'fair', 'requests', 'examWeek'])
       const m = (await call('POST', `/sessions/${code}/claim`, { body: { memberId: 'm', pin: '1234' } })).body.memberToken as string
-      await call('PUT', `/sessions/${code}/responses/m`, { body: { offer: ['2026-12-09', 'x', '2026-12-08'], priorities: ['keep'] }, bearer: m })
+      await call('PUT', `/sessions/${code}/responses/m`, { body: { offer: ['2026-12-09', 'x', '2026-12-08'], priorities: ['pattern', 'keep'] }, bearer: m })
       const r = (await call('GET', `/sessions/${code}`)).body.session.responses.m
       assert.deepEqual(r.offer, ['2026-12-08', '2026-12-09'])
-      assert.deepEqual(r.priorities, ['keep', 'days', 'exams', 'spacing', 'pattern', 'companions', 'friends', 'places', 'fair', 'doctors'])
+      assert.deepEqual(r.priorities, ['pattern', 'days', 'exams', 'spacing', 'companions', 'doctors'], 'unknown wishes dropped')
     })
 
     test('"I’m ready!" is kept with the answers, and can be taken back', async () => {

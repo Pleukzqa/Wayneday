@@ -267,13 +267,13 @@ export type HostPriority = (typeof HOST_PRIORITIES)[number]
 
 /**
  * What each person weighs for themselves, most important first (only those that apply to a roster are shown):
- * 'days' = the days they asked off (!!!, !!, !), 'exams' = no shifts right before or after exams, 'keep' = their own
- * shifts left as the school set them, 'spacing' = days between their shifts (never every other day), 'pattern' =
- * spread out or grouped as they chose, 'companions' = different fellow students each shift, 'friends' = shifts with
- * the friends they picked, 'places' = the places they'd like, 'fair' = no more points than their share,
- * 'doctors' = different residents and staff each shift.
+ * 'days' = the days they asked off (!!!, !!, !), 'exams' = no shifts right before or after exams, 'spacing' = days
+ * between their shifts (never every other day), 'pattern' = spread out or grouped as they chose, 'companions' =
+ * different fellow students each shift (arranging from scratch only), 'doctors' = different residents and staff
+ * each shift (only with the hospital's roster typed in). Fairness, and changing the school's roster as little as
+ * possible, are Wayneday's to judge, not anyone's own wish.
  */
-export const PERSONAL_PRIORITIES = ['days', 'exams', 'keep', 'spacing', 'pattern', 'companions', 'friends', 'places', 'fair', 'doctors'] as const
+export const PERSONAL_PRIORITIES = ['days', 'exams', 'spacing', 'pattern', 'companions', 'doctors'] as const
 export type PersonalPriority = (typeof PERSONAL_PRIORITIES)[number]
 
 /** A full order: the given one (unknown or repeated entries dropped) with anything missing added in the default order. */
@@ -317,10 +317,6 @@ export interface MemberResponse {
   offer?: string[]
   /** What matters most to them, most important first (PERSONAL_PRIORITIES; missing ones follow in the default order). */
   priorities?: PersonalPriority[]
-  /** Fellow students they'd like to share shifts with. */
-  friends?: string[]
-  /** Places (job ids) they'd like their shifts in. */
-  likes?: string[]
 }
 
 /** The ✕, !!! and !! days that still need a reason, in date order. */

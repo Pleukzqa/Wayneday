@@ -25,13 +25,9 @@ const personalPriorityName = (p: PersonalPriority) =>
   ({
     days: t('The days I asked off (!!!, !!, !)'),
     exams: t('No shifts right before or after an exam'),
-    keep: t('Keep my shifts as the school set them'),
     spacing: t('Days between my shifts (never every other day)'),
     pattern: t('Spread out or grouped, as I chose above'),
     companions: t('Different friends on each shift'),
-    friends: t('Shifts with the friends I pick'),
-    places: t('The places I’d like'),
-    fair: t('Not more points than my share'),
     doctors: t('Different residents and staff each shift'),
   })[p]
 
@@ -507,36 +503,20 @@ export function SchoolChanges({ config, students }: { config: SessionConfig; stu
   )
 }
 
-/**
- * A student's own order of what matters to them, for arranging from scratch and for changing the school's roster:
- * only what applies to this roster, with the friends they'd like to share shifts with and the places they'd like.
- */
+/** A student's own order of what matters to them, for arranging from scratch and for changing the school's roster. */
 export function MyPriorities({
   config,
-  memberId,
   r,
   editable,
   set,
 }: {
   config: SessionConfig
-  memberId: string
   r: MemberResponse
   editable: boolean
   set: (fn: (r: MemberResponse) => MemberResponse) => void
 }) {
   const order = personalOrder(config, r)
   if (order.length < 2) return null
-  const others = config.members.filter((m) => m.type === 'student' && m.id !== memberId)
-  const friends = new Set(r.friends ?? [])
-  const jobIds = new Set(config.shifts.flatMap((s) => s.requirements.map((q) => q.jobId)).filter(Boolean))
-  const places = config.jobs.filter((j) => jobIds.has(j.id))
-  const likes = new Set(r.likes ?? [])
-  const toggle = (list: string[] | undefined, id: string) => {
-    const now = new Set(list ?? [])
-    if (now.has(id)) now.delete(id)
-    else now.add(id)
-    return [...now]
-  }
   return (
     <section className="card">
       <h2>⚖️ {t('What matters most to me')}</h2>
@@ -548,39 +528,6 @@ export function MyPriorities({
         // Things that don't apply to this roster keep their place after the ones shown.
         onChange={(o) => set((x) => ({ ...x, priorities: [...o, ...fullOrder(x.priorities, PERSONAL_PRIORITIES).filter((p) => !o.includes(p))] }))}
       />
-      {order.includes('friends') && (
-        <>
-          <h3>🤝 {t('Friends I’d like to share shifts with')}</h3>
-          <div className="chips">
-            {others.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                className="chip-btn"
-                aria-pressed={friends.has(m.id)}
-                disabled={!editable || (!friends.has(m.id) && friends.size >= 5)}
-                onClick={() => set((x) => ({ ...x, friends: toggle(x.friends, m.id) }))}
-              >
-                {m.name}
-              </button>
-            ))}
-          </div>
-          <p className="muted small">{t('Up to 5. Everyone sees who picked whom, like the rest of the answers.')}</p>
-        </>
-      )}
-      {order.includes('places') && (
-        <>
-          <h3>📍 {t('Places I’d like')}</h3>
-          <div className="chips">
-            {places.map((j) => (
-              <button key={j.id} type="button" className="chip-btn" aria-pressed={likes.has(j.id)} disabled={!editable} onClick={() => set((x) => ({ ...x, likes: toggle(x.likes, j.id) }))}>
-                {j.name}
-              </button>
-            ))}
-          </div>
-          <p className="muted small">{t('None picked = no preference.')}</p>
-        </>
-      )}
     </section>
   )
 }

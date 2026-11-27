@@ -337,8 +337,6 @@ function cleanResponse(raw: unknown): MemberResponse {
     ...reasonsOf(r),
     ...(Array.isArray(r.offer) && r.offer.length ? { offer: [...new Set(arr(r.offer, 400).filter(isDate))].sort() } : {}),
     ...(order(r.priorities, PERSONAL_PRIORITIES) ? { priorities: order(r.priorities, PERSONAL_PRIORITIES) } : {}),
-    ...(Array.isArray(r.friends) && r.friends.length ? { friends: [...new Set(arr(r.friends, 20).map((x) => str(x, 40)).filter(Boolean))] } : {}),
-    ...(Array.isArray(r.likes) && r.likes.length ? { likes: [...new Set(arr(r.likes, 20).map((x) => str(x, 40)).filter(Boolean))] } : {}),
     updatedAt: Date.now(),
   }
 }

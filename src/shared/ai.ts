@@ -293,13 +293,9 @@ export function buildAiPrompt(config: SessionConfig, responses: Record<string, M
 const PRIORITY_WORDS: Record<PersonalPriority, string> = {
   days: 'their days asked off',
   exams: 'no shifts right before or after exams',
-  keep: 'keeping their shifts as the school set them',
   spacing: 'days between shifts',
   pattern: 'their spread-out / grouped pattern',
   companions: 'different fellow students each shift',
-  friends: 'shifts with their friends',
-  places: 'the places they like',
-  fair: 'no more points than their share',
   doctors: 'different residents and staff each shift',
 }
 
@@ -327,9 +323,6 @@ function personLine(
   }
   if (r.locks.length) parts.push(`MUST work ${r.locks.map((l) => `${shiftName(l.shiftId)} on ${l.date}`).join(', ')}`)
   if (m.type === 'student') {
-    const name = (x: string) => config.members.find((y) => y.id === x)?.name ?? x
-    if (r.friends?.length) parts.push(`would like shifts with: ${r.friends.map(name).join(', ')}`)
-    if (r.likes?.length) parts.push(`would like to be in: ${r.likes.map(job).join(', ')}`)
     if (r.offer?.length) parts.push(`happy to take a shift on: ${r.offer.join(', ')}`)
     if (r.priorities?.length) parts.push(`what matters most to them, in order: ${personalOrder(config, r).map((p) => PRIORITY_WORDS[p]).join(' > ')}`)
   }

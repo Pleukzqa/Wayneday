@@ -85,10 +85,8 @@ test('fewest changes: ✕ and !!! met by trades, places untouched, each person�
   const rather = { [id(4)]: resp({ avoid: [{ date: askedOff, level: 1 }] }) }
   const moved = adjustRoster(c, rather, { students: base }, { likeForLike: false })
   assert.ok(moved.length && !moved[0].students.some((x) => x.memberId === id(4) && x.date === askedOff), 'a ! is met when nobody minds')
-  // …but not when everyone else puts keeping their own shifts first and the host puts fewest trades first.
-  const stubborn = Object.fromEntries(c.members.map((m) => [m.id, resp({ priorities: ['keep', 'days', 'exams', 'spacing', 'fair'] })]))
-  stubborn[id(4)] = resp({ avoid: [{ date: askedOff, level: 1 }] })
-  const kept = adjustRoster({ ...c, priorities: ['trades', 'requests', 'fair', 'examWeek'] }, stubborn, { students: base }, { likeForLike: false })
+  // …but not when the host puts fewest trades first.
+  const kept = adjustRoster({ ...c, priorities: ['trades', 'requests', 'fair', 'examWeek'] }, rather, { students: base }, { likeForLike: false })
   assert.ok(kept.every((o) => o.students.some((x) => x.memberId === id(4) && x.date === askedOff)))
 })
 

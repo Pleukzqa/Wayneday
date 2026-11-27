@@ -326,7 +326,7 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
       {mine && me.memberId && config.baseline && (
         <MySchoolShifts config={config} memberId={me.memberId} r={mine} editable={canEdit(me.memberId)} set={setPref} />
       )}
-      {mine && me.memberId && myType === 'student' && <MyPriorities config={config} memberId={me.memberId} r={mine} editable={canEdit(me.memberId)} set={setPref} />}
+      {mine && me.memberId && myType === 'student' && <MyPriorities config={config} r={mine} editable={canEdit(me.memberId)} set={setPref} />}
       <section className="card">
         <div className="row wrap between">
           <h2>{t("🗓️ Availability")}</h2>

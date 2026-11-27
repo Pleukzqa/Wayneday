@@ -5,19 +5,13 @@ import { dutyOf, fullOrder, PERSONAL_PRIORITIES, type MemberResponse, type Perso
 /** What a person can put in order for this roster: only the things that can differ between its arrangements. */
 export function personalCriteria(config: SessionConfig): PersonalPriority[] {
   const students = config.members.filter((m) => m.type === 'student').length
-  const slots = config.rosterMode === 'hospital' ? config.shifts.filter((s) => s.requirements.length) : config.shifts.filter((s) => config.students.shiftIds.includes(s.id))
-  const places = new Set(slots.flatMap((s) => s.requirements.map((r) => r.jobId)).filter(Boolean))
   const applies: Record<PersonalPriority, boolean> = {
     days: true,
     exams: Boolean(config.exams?.length),
-    keep: Boolean(config.baseline),
     spacing: true,
     pattern: true,
     // Changing the school's roster as little as possible: variety isn't worth the extra swaps.
     companions: students >= 3 && !config.baseline,
-    friends: students >= 2,
-    places: places.size >= 2,
-    fair: true,
     // Only with residents and staff known in advance (the hospital's roster typed in).
     doctors: config.rosterMode === 'hospital' && !config.noDuty && dutyOf(config).length > 0,
   }
@@ -31,7 +25,7 @@ export const personalOrder = (config: SessionConfig, r?: MemberResponse) => {
 }
 
 /** How much each place in an order counts, most important first. */
-const RANK = [3, 2.4, 1.9, 1.5, 1.2, 1, 0.85, 0.7, 0.6, 0.5]
+const RANK = [3, 2.4, 1.9, 1.5, 1.2, 1]
 
 /**
  * How much each thing counts for a person compared with the default order: 1 when they kept it where it was, more

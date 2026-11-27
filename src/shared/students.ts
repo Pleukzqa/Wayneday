@@ -118,11 +118,7 @@ const REPEAT_RESIDENT_PENALTY = 400
 const REPEAT_STAFF_PENALTY = 300
 const REPEAT_PARTNER_PENALTY = 350
 const ALONE_PENALTY = 150
-/** Per shift outside the places a student said they'd like. */
-const PLACE_PENALTY = 150
-/** Per friend a student picked and never shares a shift with. */
-const FRIEND_PENALTY = 300
-/** Per exam point, or point above someone's share, for someone who put it higher than usual. */
+/** Per exam point, for someone who put "no shifts near exams" higher than usual. */
 const SHARE_PENALTY = 200
 /** Per run of three shifts each two days apart (on duty every other day). */
 const ALTERNATE_PENALTY = 600
@@ -512,13 +508,10 @@ export function arrangeStudents(
   const room = (oi: number) => `${occs[oi].date}|${occs[oi].shiftId}`
   const slotIds = [...new Set(occs.map((o) => o.shiftId))]
   const pointsOn = Boolean(settings.points?.on)
-  // Each person's own order: how much each wish counts for them (1 = as usual), their friends and liked places.
+  // Each person's own order: how much each wish counts for them (1 = as usual).
   const mul = students.map((m) => personalMultipliers(config, responses[m.id]))
-  const friendsOf = students.map((m) => new Set((responses[m.id]?.friends ?? []).map((id) => students.findIndex((x) => x.id === id)).filter((i) => i >= 0)))
-  const likes = students.map((m) => new Set(responses[m.id]?.likes ?? []))
   const examPts = occs.map((o) => examPoints(config, o.shiftId, o.date))
-  const byPairs = noRepeatPartner || wantPartner || mul.some((x) => raised(x.companions) > 0) || friendsOf.some((f) => f.size > 0)
-  const share = (n: number[]) => n.reduce((a, b) => a + b, 0) / (n.length || 1)
+  const byPairs = noRepeatPartner || wantPartner || mul.some((x) => raised(x.companions) > 0)
   const score = () => {
     // Who shares each room (date + shift slot), for partner rules.
     const together = new Map<string, number[]>()
@@ -570,10 +563,6 @@ export function arrangeStudents(
         sc += SLOT_SPREAD_PENALTY * (u.uncovered + (even ? EVEN_SOFT_SHARE * (u.short - u.uncovered) : 0))
       }
     }
-    // Wishes someone put higher than usual count for them even when the host hasn't asked for them: few exam shifts,
-    // and no more points than their share.
-    const pts = pointsOn ? mine.map((m, si) => m.reduce((n, oi) => n + occs[oi].pts, extraPoints[students[si].id] ?? 0)) : null
-    const ptShare = pts ? share(pts) : 0
     mine.forEach((m, si) => {
       const w = mul[si]
       const ds = m.map((oi) => occs[oi].day).sort((a, b) => a - b)
@@ -581,9 +570,8 @@ export function arrangeStudents(
       // On duty every other day three times running (e.g. Mon–Wed–Fri) is exhausting.
       sc += w.spacing * ALTERNATE_PENALTY * everyOtherDay(ds)
       for (const oi of m) sc += w.days * AVOID_PENALTY[avoidLevel(resp[si], occs[oi].date)]
-      if (likes[si].size) sc += w.places * PLACE_PENALTY * m.filter((oi) => !likes[si].has(occs[oi].jobId ?? '')).length
+      // Few shifts near exams counts for those who put it higher than usual.
       sc += raised(w.exams) * SHARE_PENALTY * m.reduce((n, oi) => n + examPts[oi], 0)
-      if (pts) sc += raised(w.fair) * SHARE_PENALTY * Math.max(0, pts[si] - ptShare)
       const doctors = noRepeat || noRepeatStaff ? w.doctors : raised(w.doctors)
       if (doctors > 0) {
         const seen = new Set<string>()
@@ -602,7 +590,6 @@ export function arrangeStudents(
         const companions = noRepeatPartner ? w.companions : raised(w.companions)
         if (companions > 0) sc += (companions * REPEAT_PARTNER_PENALTY * (partners.length - new Set(partners).size)) / 2
         if (wantPartner && m.length > 1 && partners.length === 0) sc += ALONE_PENALTY
-        for (const f of friendsOf[si]) if (!partners.includes(f)) sc += w.friends * FRIEND_PENALTY
       }
     })
     return sc
