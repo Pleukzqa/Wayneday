@@ -136,15 +136,18 @@ export function hostWeights(config: SessionConfig): Record<HostPriority, number>
 }
 
 /** Wishes that only count for someone who moved them up: the school's roster isn't changed for them otherwise. */
-const OPT_IN: PersonalPriority[] = ['pattern', 'companions', 'weekends', 'evenings', 'doctors']
+const OPT_IN: PersonalPriority[] = ['pattern', 'weekends', 'evenings', 'doctors']
 
 /**
  * How much each wish counts for one person: its base weight × how far up or down their own order put it (the
- * opt-in ones only by how far they moved them up).
+ * opt-in ones only by how far they moved them up; different companions not at all).
  */
 export function personalWeights(config: SessionConfig, r: MemberResponse | undefined): Record<PersonalPriority, number> {
   const mul = personalMultipliers(config, r)
-  return Object.fromEntries(PERSONAL_PRIORITIES.map((p) => [p, PERSONAL_BASE[p] * (OPT_IN.includes(p) ? raised(mul[p]) : mul[p])])) as Record<PersonalPriority, number>
+  const w = Object.fromEntries(PERSONAL_PRIORITIES.map((p) => [p, PERSONAL_BASE[p] * (OPT_IN.includes(p) ? raised(mul[p]) : mul[p])])) as Record<PersonalPriority, number>
+  // Different companions each shift is never a reason to swap: it would only mean more swaps.
+  w.companions = 0
+  return w
 }
 
 /**

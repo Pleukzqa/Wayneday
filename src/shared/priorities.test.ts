@@ -12,13 +12,15 @@ const resp = (o: Partial<MemberResponse>): MemberResponse => ({ ...DEFAULT_RESPO
 test('personal order: only what applies to the roster, and the usual order changes nothing', () => {
   const c = erWeek()
   assert.deepEqual(personalCriteria(c), ['days', 'exams', 'spacing', 'pattern', 'companions', 'friends', 'weekends', 'evenings', 'fair'])
-  c.baseline = { students: [], source: 'x', importedAt: 0 }
-  assert.ok(personalCriteria(c).includes('keep'))
   assert.ok(Object.values(personalMultipliers(c)).every((x) => x === 1), 'no order of their own: everything as usual')
   const m = personalMultipliers(c, resp({ priorities: ['companions', 'days'] }))
   assert.ok(m.companions > 1, 'moved up counts more')
   assert.ok(m.days < 1, 'pushed down counts less')
   assert.equal(m.doctors, 1, 'not on this roster: unchanged')
+  // Starting from the school's roster: keeping one's shifts is offered, different companions isn't.
+  c.baseline = { students: [], source: 'x', importedAt: 0 }
+  assert.ok(personalCriteria(c).includes('keep'))
+  assert.ok(!personalCriteria(c).includes('companions'))
   assert.deepEqual(personalOrder(c, resp({ priorities: ['doctors', 'friends'] })).slice(0, 2), ['friends', 'days'])
 })
 
@@ -66,7 +68,7 @@ test('fewest changes: friends who both put each other first are traded together'
   assert.equal(adjustRoster(c, {}, { students: base }, { likeForLike: false }).length, 0, 'nobody asked for anything: no trades')
 })
 
-test('fewest changes: a group who want different companions get mixed up; one person alone doesn’t move the others', () => {
+test('fewest changes: different companions is never a reason to swap, not even when everyone asks', () => {
   const c = configFromImport(blank(), readRosterGrid(schoolGrid()), {}, 'school.xlsx', 1)
   c.anyKind = true
   const base = c.baseline!.students
@@ -77,12 +79,8 @@ test('fewest changes: a group who want different companions get mixed up; one pe
     return { met: met.length, different: new Set(met).size }
   }
   const before = companions(base)
-  const alone = adjustRoster(c, { [me]: resp({ priorities: ['companions'] }) }, { students: base }, { likeForLike: false })
-  assert.equal(alone.length, 0, 'variety for one person isn’t worth moving two others')
-  // Everyone wants variety and doesn't mind their shifts changing.
+  assert.ok(before.met > before.different, 'the school’s groups meet the same people again')
+  assert.ok(!personalCriteria(c).includes('companions'), 'not offered with a school roster')
   const variety = resp({ priorities: ['companions', 'days', 'exams', 'spacing', 'pattern', 'friends', 'places', 'weekends', 'evenings', 'fair', 'doctors', 'keep'] })
-  const opts = adjustRoster(c, Object.fromEntries(c.members.map((m) => [m.id, variety])), { students: base }, { likeForLike: false })
-  assert.ok(opts.length > 0)
-  const after = companions(opts[opts.length - 1].students)
-  assert.ok(after.met - after.different < before.met - before.different, `repeats ${before.met - before.different} → ${after.met - after.different}`)
+  assert.equal(adjustRoster(c, Object.fromEntries(c.members.map((m) => [m.id, variety])), { students: base }, { likeForLike: false }).length, 0)
 })

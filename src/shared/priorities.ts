@@ -13,7 +13,8 @@ export function personalCriteria(config: SessionConfig): PersonalPriority[] {
     keep: Boolean(config.baseline),
     spacing: true,
     pattern: true,
-    companions: students >= 3,
+    // Changing the school's roster as little as possible: variety isn't worth the extra swaps.
+    companions: students >= 3 && !config.baseline,
     friends: students >= 2,
     places: places.size >= 2,
     weekends: true,
