@@ -1094,8 +1094,6 @@ export const TH: Record<string, string> = {
   "Different friends on each shift": "ได้อยู่เวรกับเพื่อนไม่ซ้ำกัน",
   "Shifts with the friends I pick": "ได้อยู่เวรกับเพื่อนที่เลือก",
   "The places I’d like": "ได้อยู่จุดที่อยากอยู่",
-  "Not more weekends than my share": "เวรเสาร์–อาทิตย์ไม่เกินส่วนของฉัน",
-  "Not more evening / night shifts than my share": "เวรเย็น/ดึกไม่เกินส่วนของฉัน",
   "Different residents and staff each shift": "ได้เจอแพทย์ประจำบ้านและอาจารย์ไม่ซ้ำกัน",
   "Put these in your order, most important first. What you move up counts more for you when shifts are arranged or traded, what you move down counts less. ✕ days always count in full.": "เรียงตามลำดับของคุณ สำคัญที่สุดอยู่บน สิ่งที่เลื่อนขึ้นจะมีน้ำหนักมากขึ้นสำหรับคุณเวลาจัดหรือแลกเวร สิ่งที่เลื่อนลงจะมีน้ำหนักน้อยลง วัน ✕ นับเต็มเสมอ",
   "Friends I’d like to share shifts with": "เพื่อนที่อยากอยู่เวรด้วย",

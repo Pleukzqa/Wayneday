@@ -31,8 +31,6 @@ const personalPriorityName = (p: PersonalPriority) =>
     companions: t('Different friends on each shift'),
     friends: t('Shifts with the friends I pick'),
     places: t('The places I’d like'),
-    weekends: t('Not more weekends than my share'),
-    evenings: t('Not more evening / night shifts than my share'),
     fair: t('Not more points than my share'),
     doctors: t('Different residents and staff each shift'),
   })[p]

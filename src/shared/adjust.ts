@@ -36,8 +36,6 @@ export const PERSONAL_BASE: Record<PersonalPriority, number> = {
   companions: 1,
   friends: 0.5,
   places: 0.5,
-  weekends: 0.5,
-  evenings: 0.5,
   fair: 0.5,
   doctors: 0.5,
 }
@@ -117,8 +115,6 @@ interface Cell {
   examPts: number
   heavy: boolean
   kind: string
-  weekend: boolean
-  evening: boolean
   /** Residents and staff on duty then. */
   workers: string[]
   /** Date and shift slot: students in the same room are on duty together. */
@@ -136,7 +132,7 @@ export function hostWeights(config: SessionConfig): Record<HostPriority, number>
 }
 
 /** Wishes that only count for someone who moved them up: the school's roster isn't changed for them otherwise. */
-const OPT_IN: PersonalPriority[] = ['pattern', 'weekends', 'evenings', 'doctors']
+const OPT_IN: PersonalPriority[] = ['pattern', 'doctors']
 
 /**
  * How much each wish counts for one person: its base weight × how far up or down their own order put it (the
@@ -191,8 +187,6 @@ export function adjustRoster(
       examPts: examPoints(config, x.shiftId, x.date),
       heavy: isHeavy(config, x.shiftId, x.date),
       kind: shiftKind(config, x),
-      weekend: [0, 6].includes(weekday(x.date)) || config.holidays.includes(x.date),
-      evening: Boolean(shift) && (shift!.start >= '16:00' || span.end > 1440),
       workers: duty.filter((a) => a.date === x.date && a.shiftId === x.shiftId).map((a) => a.memberId),
       room: `${x.date}|${x.shiftId}`,
       tradable: Boolean(shift) && !clash && x.date >= from && !pinned.has(lockKey.student(x)) && shiftRuns(config, shift!, x.date),
@@ -220,14 +214,10 @@ export function adjustRoster(
   let held = mine()
 
   const likes = studs.map((m) => new Set(responses[m.id]?.likes ?? []))
-  // Weekend and evening shifts in all never change (the places don't): neither does each person's fair share.
-  const studentsWith = held.filter((l) => l.length).length || 1
-  const meanWeekend = cells.filter((c) => c.weekend && owner[c.i] >= 0).length / studentsWith
-  const meanEvening = cells.filter((c) => c.evening && owner[c.i] >= 0).length / studentsWith
 
   /**
    * One person's own cost from the cells they'd hold: their days off, exams, kept shifts, spacing, pattern, places,
-   * weekends, evenings, share of points and the residents/staff they meet (companions and friends are by pairs).
+   * share of points and the residents/staff they meet (companions and friends are by pairs).
    */
   const personCost = (p: number, list: number[], meanPts: number) => {
     const w = own[p]
@@ -236,8 +226,6 @@ export function adjustRoster(
     let keep = 0
     let pts = 0
     let places = 0
-    let weekends = 0
-    let evenings = 0
     let doctors = 0
     const seen = new Set<string>()
     const left = new Map(basePlaces[p])
@@ -248,8 +236,6 @@ export function adjustRoster(
       exams += c.examPts
       pts += c.pts
       if (likes[p].size && !likes[p].has(c.jobId ?? '')) places += PLACE_COST
-      if (c.weekend) weekends++
-      if (c.evening) evenings++
       for (const d of c.workers) {
         if (seen.has(d)) doctors++
         seen.add(d)
@@ -271,7 +257,6 @@ export function adjustRoster(
       else pattern = gaps.filter((g) => g > (2 * period) / ds.length).length * PATTERN_COST
     }
     const fair = Math.max(0, pts - meanPts) * OWN_FAIR_COST
-    const share = Math.max(0, weekends - meanWeekend) * w.weekends + Math.max(0, evenings - meanEvening) * w.evenings
     // ✕ is a rule, not a preference: it counts in full whatever their order.
     const hard = list.reduce((n, ci) => n + (level(p, cells[ci].date) < 0 ? UNAVAILABLE_COST : 0), 0)
     return (
@@ -282,7 +267,6 @@ export function adjustRoster(
       w.spacing * spacing +
       w.pattern * pattern +
       w.places * places +
-      share +
       w.fair * fair +
       w.doctors * doctors * REPEAT_COST
     )

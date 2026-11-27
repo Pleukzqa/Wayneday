@@ -270,11 +270,10 @@ export type HostPriority = (typeof HOST_PRIORITIES)[number]
  * 'days' = the days they asked off (!!!, !!, !), 'exams' = no shifts right before or after exams, 'keep' = their own
  * shifts left as the school set them, 'spacing' = days between their shifts (never every other day), 'pattern' =
  * spread out or grouped as they chose, 'companions' = different fellow students each shift, 'friends' = shifts with
- * the friends they picked, 'places' = the places they'd like, 'weekends' = no more weekends than their share,
- * 'evenings' = no more evening / night shifts than their share, 'fair' = no more points than their share,
+ * the friends they picked, 'places' = the places they'd like, 'fair' = no more points than their share,
  * 'doctors' = different residents and staff each shift.
  */
-export const PERSONAL_PRIORITIES = ['days', 'exams', 'keep', 'spacing', 'pattern', 'companions', 'friends', 'places', 'weekends', 'evenings', 'fair', 'doctors'] as const
+export const PERSONAL_PRIORITIES = ['days', 'exams', 'keep', 'spacing', 'pattern', 'companions', 'friends', 'places', 'fair', 'doctors'] as const
 export type PersonalPriority = (typeof PERSONAL_PRIORITIES)[number]
 
 /** A full order: the given one (unknown or repeated entries dropped) with anything missing added in the default order. */

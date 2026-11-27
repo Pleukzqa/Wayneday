@@ -17,10 +17,9 @@ export function personalCriteria(config: SessionConfig): PersonalPriority[] {
     companions: students >= 3 && !config.baseline,
     friends: students >= 2,
     places: places.size >= 2,
-    weekends: true,
-    evenings: slots.some((s) => s.start >= '16:00' || s.end <= s.start),
     fair: true,
-    doctors: config.rosterMode === 'generate' || (!config.noDuty && dutyOf(config).length > 0),
+    // Only with residents and staff known in advance (the hospital's roster typed in).
+    doctors: config.rosterMode === 'hospital' && !config.noDuty && dutyOf(config).length > 0,
   }
   return PERSONAL_PRIORITIES.filter((p) => applies[p])
 }
@@ -32,7 +31,7 @@ export const personalOrder = (config: SessionConfig, r?: MemberResponse) => {
 }
 
 /** How much each place in an order counts, most important first. */
-const RANK = [3, 2.4, 1.9, 1.5, 1.2, 1, 0.85, 0.7, 0.6, 0.5, 0.42, 0.35]
+const RANK = [3, 2.4, 1.9, 1.5, 1.2, 1, 0.85, 0.7, 0.6, 0.5]
 
 /**
  * How much each thing counts for a person compared with the default order: 1 when they kept it where it was, more

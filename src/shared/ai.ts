@@ -299,8 +299,6 @@ const PRIORITY_WORDS: Record<PersonalPriority, string> = {
   companions: 'different fellow students each shift',
   friends: 'shifts with their friends',
   places: 'the places they like',
-  weekends: 'no more weekends than their share',
-  evenings: 'no more evening/night shifts than their share',
   fair: 'no more points than their share',
   doctors: 'different residents and staff each shift',
 }
