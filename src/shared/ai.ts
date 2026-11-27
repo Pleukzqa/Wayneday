@@ -316,10 +316,13 @@ function personLine(
     r.minInterval === 0 ? 'two shifts on the same day are fine (back to back, never overlapping)' : `at least ${r.minInterval} day(s) between shift dates`,
   ]
   if (m.maxShifts != null) parts.push(`max ${m.maxShifts} shifts`)
-  if (r.unavailable.length) parts.push(`UNAVAILABLE on ${[...r.unavailable].sort().join(', ')}`)
+  // A mark on one shift says which; a mark on a date covers the whole day.
+  const when = (x: { date: string; shiftId?: string }) => (x.shiftId ? `${x.date} ${shiftName(x.shiftId)} only` : x.date)
+  const cant = [...r.unavailable.map((date) => ({ date })), ...(r.blocked ?? [])].sort((a, b) => a.date.localeCompare(b.date))
+  if (cant.length) parts.push(`UNAVAILABLE on ${cant.map(when).join(', ')}`)
   for (const level of [3, 2, 1] as const) {
-    const dates = (r.avoid ?? []).filter((x) => x.level === level).map((x) => x.date).sort()
-    if (dates.length) parts.push(`${['', 'would rather avoid', 'should avoid (important)', 'must try hardest to avoid'][level]}: ${dates.join(', ')}`)
+    const marks = (r.avoid ?? []).filter((x) => x.level === level).sort((a, b) => a.date.localeCompare(b.date))
+    if (marks.length) parts.push(`${['', 'would rather avoid', 'should avoid (important)', 'must try hardest to avoid'][level]}: ${marks.map(when).join(', ')}`)
   }
   if (r.locks.length) parts.push(`MUST work ${r.locks.map((l) => `${shiftName(l.shiftId)} on ${l.date}`).join(', ')}`)
   if (m.type === 'student') {

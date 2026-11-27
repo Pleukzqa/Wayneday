@@ -27,6 +27,11 @@ function summarize(before: MemberResponse | null, after: MemberResponse): string
   const removed = b.unavailable.filter((d) => !after.unavailable.includes(d))
   if (added.length) parts.push(`marked ${added.length} day(s) unavailable`)
   if (removed.length) parts.push(`cleared ${removed.length} unavailable day(s)`)
+  const key = (x: { date: string; shiftId: string }) => `${x.date}|${x.shiftId}`
+  const bAdded = (after.blocked ?? []).filter((x) => !(before?.blocked ?? []).some((y) => key(y) === key(x)))
+  const bRemoved = (before?.blocked ?? []).filter((x) => !(after.blocked ?? []).some((y) => key(y) === key(x)))
+  if (bAdded.length) parts.push(`marked ${bAdded.length} shift(s) unavailable`)
+  if (bRemoved.length) parts.push(`cleared ${bRemoved.length} unavailable shift(s)`)
   const lockKey = (l: { date: string; shiftId: string }) => `${l.date}|${l.shiftId}`
   const lAdded = after.locks.filter((l) => !b.locks.some((x) => lockKey(x) === lockKey(l)))
   const lRemoved = b.locks.filter((l) => !after.locks.some((x) => lockKey(x) === lockKey(l)))

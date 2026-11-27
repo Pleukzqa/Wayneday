@@ -9,7 +9,7 @@ import { t, weekdayShort } from './i18n.ts'
 import { addDays, dateRange, dayDiff, shortDate, weekday } from './dates.ts'
 import { personalMultipliers, raised } from './priorities.ts'
 import { preferenceCost, responseFor, rng, shuffled, sortedBy, variance } from './scoring.ts'
-import { coversJob, dutyOf, isOneDay, jobsOn, lockKey, presentationPoints, presenterTypes, type DaysBack, type PresenterSource, type Assignment, type BusyTime, type Member, type MemberResponse, type PresenterAssignment, type SessionConfig, type StudentAssignment } from './types.ts'
+import { CANT, cantWork, coversJob, dutyOf, markOn, isOneDay, jobsOn, lockKey, presentationPoints, presenterTypes, type DaysBack, type PresenterSource, type Assignment, type BusyTime, type Member, type MemberResponse, type PresenterAssignment, type SessionConfig, type StudentAssignment } from './types.ts'
 
 /** A place students can take: one shift on one date (and, in hospital mode, one job within it). */
 export interface Occ {
@@ -252,7 +252,7 @@ export function equalShareFor(config: SessionConfig, responses: Record<string, M
   const occs = studentOccs(config, [])
   const places = occs.reduce((n, o) => n + o.cap, 0)
   const resp = students.map((m) => studentResponse(config, responses, m.id))
-  const allowed = students.map((m, si) => occs.filter((o) => !resp[si].unavailable.includes(o.date) && canDo(m, o)).map((o) => o.i))
+  const allowed = students.map((m, si) => occs.filter((o) => !cantWork(resp[si], o.date, o.shiftId) && canDo(m, o)).map((o) => o.i))
   const fit = fitCounts(occs, allowed, resp.map((r) => r.minInterval))
   const groups = shareGroups(config, occs)
   const total = students.length ? groups.reduce((n, g) => n + Math.min(g.places, equalMost(g.members.map((si) => fit[si]))), 0) : places
@@ -285,8 +285,10 @@ export function studentResponse(config: SessionConfig, responses: Record<string,
   return gap !== r.minInterval ? { ...r, minInterval: gap } : r
 }
 
-export function avoidLevel(r: MemberResponse, date: string): number {
-  return r.avoid?.find((a) => a.date === date)?.level ?? 0
+/** How much someone asked to avoid a shift (3 = !!!, 0 = not at all; ✕ isn't an avoid level — it's a rule). */
+export function avoidLevel(r: MemberResponse, date: string, shiftId?: string): number {
+  const lvl = markOn(r, date, shiftId)
+  return lvl === CANT ? 0 : lvl
 }
 
 export type StudentResult =
@@ -324,7 +326,7 @@ export function arrangeStudents(
   const need = shiftsNeeded(config)
   const resp = students.map((s) => studentResponse(config, responses, s.id))
   const allowed = students.map((m, si) =>
-    occs.filter((o) => !resp[si].unavailable.includes(o.date) && canDo(m, o) && (!quota || (quota.get(o.shiftId) ?? 0) > 0)).map((o) => o.i),
+    occs.filter((o) => !cantWork(resp[si], o.date, o.shiftId) && canDo(m, o) && (!quota || (quota.get(o.shiftId) ?? 0) > 0)).map((o) => o.i),
   )
   const problems: string[] = []
 
@@ -444,7 +446,7 @@ export function arrangeStudents(
           const here = occs.filter((x) => x.date === l.date && x.shiftId === l.shiftId && canDo(s, x))
           const o = here.find((x) => fits(si, x.i)) ?? here[0]
           if (!o) lockIssues.push(t('{name}: locked to a shift with no student place on {date}.', { name: s.name, date: l.date }))
-          else if (resp[si].unavailable.includes(l.date)) lockIssues.push(t('{name}: both locked and unavailable on {date}.', { name: s.name, date: l.date }))
+          else if (cantWork(resp[si], l.date, l.shiftId)) lockIssues.push(t('{name}: both locked and unavailable on {date}.', { name: s.name, date: l.date }))
           else if (!fits(si, o.i)) lockIssues.push(t('{name}: lock on {date} clashes with another lock or a full shift.', { name: s.name, date: l.date }))
           else {
             add(si, o.i)
@@ -569,7 +571,7 @@ export function arrangeStudents(
       sc += w.pattern * preferenceCost(ds, days.length, resp[si])
       // On duty every other day three times running (e.g. Mon–Wed–Fri) is exhausting.
       sc += w.spacing * ALTERNATE_PENALTY * everyOtherDay(ds)
-      for (const oi of m) sc += w.days * AVOID_PENALTY[avoidLevel(resp[si], occs[oi].date)]
+      for (const oi of m) sc += w.days * AVOID_PENALTY[avoidLevel(resp[si], occs[oi].date, occs[oi].shiftId)]
       // Few shifts near exams counts for those who put it higher than usual.
       sc += raised(w.exams) * SHARE_PENALTY * m.reduce((n, oi) => n + examPts[oi], 0)
       const doctors = noRepeat || noRepeatStaff ? w.doctors : raised(w.doctors)
@@ -1067,8 +1069,9 @@ export function validateStudents(config: SessionConfig, responses: Record<string
   }
   for (const m of config.members.filter((x) => x.type === 'student')) {
     const r = studentResponse(config, responses, m.id)
-    const dates = students.filter((s) => s.memberId === m.id).map((s) => s.date).sort()
-    for (const d of dates) if (r.unavailable.includes(d)) out.push(t('{name} is unavailable on {date}.', { name: m.name, date: d }))
+    const mine = students.filter((s) => s.memberId === m.id)
+    const dates = mine.map((s) => s.date).sort()
+    for (const s of mine) if (cantWork(r, s.date, s.shiftId)) out.push(t('{name} is unavailable on {date}.', { name: m.name, date: s.date }))
     for (let i = 1; i < dates.length; i++) {
       if (dayDiff(dates[i - 1], dates[i]) < r.minInterval) out.push(t('{name}: {a} and {b} are closer than {gap} days.', { name: m.name, a: dates[i - 1], b: dates[i], gap: r.minInterval }))
     }
@@ -1246,7 +1249,7 @@ export function countStudentArrangements(
   const quota = slotQuota(config)
   // Sharing equally, count one way of giving out the extra shifts (to the students with the most open
   // places) and scale by the number of ways to choose them — an estimate, so it's reported as one.
-  const allowed = students.map((m, si) => occs.filter((o) => !resp[si].unavailable.includes(o.date) && canDo(m, o)).map((o) => o.i))
+  const allowed = students.map((m, si) => occs.filter((o) => !cantWork(resp[si], o.date, o.shiftId) && canDo(m, o)).map((o) => o.i))
   const places = occs.reduce((n, o) => n + o.cap, 0)
   const share = config.students.auto
     ? equalShare(config, Math.min(places, equalMost(fitCounts(occs, allowed, resp.map((r) => r.minInterval)))))
@@ -1267,7 +1270,7 @@ export function countStudentArrangements(
       .sort((a, b) => a - b),
   )
   const free = (si: number, i: number) =>
-    load[i] < occs[i].cap && !resp[si].unavailable.includes(occs[i].date) && canDo(students[si], occs[i]) && (!quota || (quota.get(occs[i].shiftId) ?? 0) > 0)
+    load[i] < occs[i].cap && !cantWork(resp[si], occs[i].date, occs[i].shiftId) && canDo(students[si], occs[i]) && (!quota || (quota.get(occs[i].shiftId) ?? 0) > 0)
   /** Most further picks possible after occurrence i (greedy earliest is optimal for spacing). */
   const room = (si: number, i: number) => {
     let n = 0
@@ -1386,6 +1389,7 @@ export function studentCellIssues(
     const mine = students.filter((s) => s.memberId === m.id).sort((a, b) => a.date.localeCompare(b.date))
     for (const s of mine) {
       if (r.unavailable.includes(s.date)) add(placeKey(s), t('{name} is unavailable this day.', { name: m.name }))
+      else if (cantWork(r, s.date, s.shiftId)) add(placeKey(s), t('{name} can’t do this shift.', { name: m.name }))
       const o = occs.find((x) => x.date === s.date && x.shiftId === s.shiftId && (x.requirementId ?? '') === (s.requirementId ?? ''))
       const exam = examClash(config, s.shiftId, s.date)
       if (exam) add(placeKey(s), t('{name} has the exam “{exam}” then.', { name: m.name, exam: exam.name }))
@@ -1528,7 +1532,7 @@ function repairOnce(
     )
     return u.uncovered + (config.students.evenSlots?.includes(slot) ? EVEN_SOFT_SHARE * (u.short - u.uncovered) : 0)
   }
-  const avoidCost = (id: string, date: string) => AVOID_PENALTY[avoidLevel(resp.get(id)!, date)]
+  const avoidCost = (id: string, at: StudentAssignment) => AVOID_PENALTY[avoidLevel(resp.get(id)!, at.date, at.shiftId)]
   /** How much a trade of places between a and b improves things (bigger is better). */
   const gain = (a: StudentAssignment, b: StudentAssignment) => {
     const slots = [...new Set([a.shiftId, b.shiftId])]
@@ -1552,7 +1556,7 @@ function repairOnce(
     const spreadAfter = every.reduce((n, sl) => n + spreadOf(ids[0], sl), 0)
     shift(-1)
     bump(-1)
-    const avoid = avoidCost(a.memberId, a.date) + avoidCost(b.memberId, b.date) - avoidCost(a.memberId, b.date) - avoidCost(b.memberId, a.date)
+    const avoid = avoidCost(a.memberId, a) + avoidCost(b.memberId, b) - avoidCost(a.memberId, b) - avoidCost(b.memberId, a)
     // On duty every other day, three times running: before and after the trade, for both of them.
     const runs = (id: string, out: string, inn: string) =>
       everyOtherDay(
@@ -1779,7 +1783,7 @@ export function studentTargets(
     const m = member(memberId)
     if (!m) return false
     const r = studentResponse(config, responses, memberId)
-    if (r.unavailable.includes(to.date) || !canDo(m, to)) return false
+    if (cantWork(r, to.date, to.shiftId) || !canDo(m, to)) return false
     // Leaving a locked shift breaks the lock.
     if (r.locks.some((l) => l.date === leaving.date && l.shiftId === leaving.shiftId) && !(to.date === leaving.date && to.shiftId === leaving.shiftId)) return false
     const others = students.filter((s) => s.memberId === memberId && s !== leaving && s !== also)
@@ -1834,7 +1838,7 @@ export function studentRuleReport(
     const missed: { date: string; level: number }[] = []
     for (const a of r.avoid ?? []) {
       avoidAsked[a.level]++
-      if (mine.some((s) => s.date === a.date)) {
+      if (mine.some((s) => s.date === a.date && (!a.shiftId || s.shiftId === a.shiftId))) {
         avoidHits[a.level]++
         missed.push({ date: a.date, level: a.level })
         notes.push(t('{name} is on {date}, which they asked to avoid ({level}).', { name: m.name, date: a.date, level: '!'.repeat(a.level) }))

@@ -5,7 +5,7 @@ import { shiftRuns, shiftsForType, shiftsOn } from '../shared/calendar.ts'
 import { t, typeName } from '../shared/i18n.ts'
 import { dateRange, shortDate, weekday } from '../shared/dates.ts'
 import { responseFor } from '../shared/solver.ts'
-import { DEFAULT_RESPONSE, missingReasons, type AnswerChange, type AvoidLevel, type HostNote, type MemberResponse } from '../shared/types.ts'
+import { CANT, DEFAULT_RESPONSE, marksOn, missingReasons, setMark, type MarkLevel as Mark, type AnswerChange, type AvoidLevel, type HostNote, type MemberResponse } from '../shared/types.ts'
 import type { SessionProps } from './props.ts'
 import Expandable from './Expandable.tsx'
 import { MyPriorities, MySchoolShifts } from './SchoolRoster.tsx'
@@ -44,6 +44,10 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
   // A member only sees shift slots they can actually work; the host sees all.
   const lockChoices = me.isHost || !myType ? config.shifts : shiftsForType(config, myType)
   const [chosenLockShift, setLockShift] = useState('')
+  // Marks for the whole day ('') or one shift slot (students' shifts are the unit, e.g. only the evening).
+  const markChoices = config.rosterMode === 'hospital' ? lockChoices : []
+  const [chosenMarkShift, setMarkShift] = useState('')
+  const markShift = markChoices.some((s) => s.id === chosenMarkShift) ? chosenMarkShift : ''
   const lockShift = lockChoices.some((s) => s.id === chosenLockShift) ? chosenLockShift : (lockChoices[0]?.id ?? '')
   // Undo: each tap/drag or preference change is one step; a step remembers everyone it touched.
   const undoStack = useRef<Map<string, MemberResponse>[]>([])
@@ -99,13 +103,23 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
   // ---- painting ----
   const paint = useRef<{ mode: Tool } | null>(null)
 
+  /** What a cell shows: a whole-day ✕, a lock, or the strongest mark (with the shifts it's on when not the whole day). */
   function cellState(r: MemberResponse, date: string) {
-    if (r.unavailable.includes(date)) return { kind: 'unavailable' as const }
+    if (r.unavailable.includes(date)) return { kind: 'unavailable' as const, shifts: [] as string[] }
     const lock = r.locks.find((l) => l.date === date)
     if (lock) return { kind: 'lock' as const, shiftId: lock.shiftId }
-    const avoid = r.avoid?.find((a) => a.date === date)
-    return avoid ? { kind: 'avoid' as const, level: avoid.level } : { kind: 'free' as const }
+    const all = marksOn(r, date)
+    if (!all.length) return { kind: 'free' as const }
+    const top = Math.max(...all.map((x) => x.level))
+    // Marked shifts only (a whole-day mark shows no shift names).
+    const shifts = all.some((x) => !x.shiftId && x.level === top) ? [] : all.filter((x) => x.level === top).map((x) => x.shiftId!)
+    return top === CANT ? { kind: 'unavailable' as const, shifts } : { kind: 'avoid' as const, level: top as AvoidLevel, shifts }
   }
+  /** The mark the current tool would set: ✕ (4) or !!! / !! / !. */
+  const toolLevel = (): Mark => (markLvl === 0 ? CANT : markLvl)
+  /** The mark already there for the chosen scope (the whole day, or the chosen shift). */
+  const markHere = (r: MemberResponse, date: string) =>
+    markShift ? (marksOn(r, date).find((x) => x.shiftId === markShift)?.level ?? 0) : (marksOn(r, date).find((x) => !x.shiftId)?.level ?? 0)
 
   /** A host changing someone else's answers must give a reason first. */
   const needsReason = (memberId: string) => me.isHost && memberId !== me.memberId && !reason.trim()
@@ -124,14 +138,17 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
     }
     setNotice(null)
     remember(memberId)
+    const others = shiftsOn(config, date).map((s) => s.id)
     update(memberId, (r) => {
-      const unavailable = r.unavailable.filter((d) => d !== date)
+      // One shift: only that shift's mark (and a lock on it) changes; the whole day: everything that day.
+      if (markShift && mode !== 'lock') {
+        const next = setMark(r, date, markShift, mode === 'mark' ? toolLevel() : 0, others)
+        return mode === 'clear' ? { ...next, locks: r.locks.filter((l) => !(l.date === date && l.shiftId === markShift)) } : next
+      }
+      const next = setMark(r, date, undefined, mode === 'mark' ? toolLevel() : 0)
       const locks = r.locks.filter((l) => l.date !== date)
-      const avoid = (r.avoid ?? []).filter((a) => a.date !== date)
-      if (mode === 'mark' && markLvl > 0) avoid.push({ date, level: markLvl as AvoidLevel })
-      if (mode === 'mark' && markLvl === 0) unavailable.push(date)
       if (mode === 'lock') locks.push({ date, shiftId: lockShift })
-      return { ...r, unavailable, locks, avoid }
+      return { ...next, locks }
     })
   }
 
@@ -145,10 +162,7 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
     if (!c || !canEdit(c.memberId)) return
     const st = cellState(respOf(c.memberId), c.date)
     // Pressing on a cell that already has this state erases instead.
-    const same =
-      (tool === 'mark' && markLvl === 0 && st.kind === 'unavailable') ||
-      (tool === 'mark' && markLvl > 0 && st.kind === 'avoid' && st.level === markLvl) ||
-      (tool === 'lock' && st.kind === 'lock' && st.shiftId === lockShift)
+    const same = (tool === 'mark' && markHere(respOf(c.memberId), c.date) === toolLevel()) || (tool === 'lock' && st.kind === 'lock' && st.shiftId === lockShift)
     const mode: Tool = same ? 'clear' : tool
     paint.current = { mode }
     stroke.current = new Map()
@@ -162,10 +176,9 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
       const st = cellState(respOf(c.memberId), c.date)
       const want = paint.current.mode
       const already =
-        (want === 'clear' && st.kind === 'free') ||
-        (want === 'mark' && markLvl === 0 && st.kind === 'unavailable') ||
+        (want === 'clear' && (markShift ? markHere(respOf(c.memberId), c.date) === 0 : st.kind === 'free')) ||
         (want === 'lock' && st.kind === 'lock' && st.shiftId === lockShift) ||
-        (want === 'mark' && markLvl > 0 && st.kind === 'avoid' && st.level === markLvl)
+        (want === 'mark' && markHere(respOf(c.memberId), c.date) === toolLevel())
       if (!already) apply(c.memberId, c.date, want)
     }
   }
@@ -212,7 +225,11 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
       : n === 1
         ? t('Consecutive days are OK.')
         : t('e.g. a shift on the 1st means the next is on the {d}th at the earliest.', { d: n + 1 })
-  const shiftShort = (id: string) => config.shifts.find((s) => s.id === id)?.name.slice(0, 5) ?? '?'
+  // A short label for a shift in a cell: its name when short, else its start time (e.g. 16:00).
+  const shiftShort = (id: string) => {
+    const s = config.shifts.find((x) => x.id === id)
+    return !s ? '?' : s.name.length <= 6 ? s.name : s.start
+  }
 
   function undo() {
     const step = undoStack.current.pop()
@@ -357,7 +374,10 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
           {t('Pick a tool, then tap or drag over cells.')}
         </p>
         <ul className="howto small">
-          <li>{t('🚫 Can’t / avoid — ✕ means you can’t work that day; !!! / !! / ! mean you’d rather not (Wayneday tries hardest for !!!).')}</li>
+          <li>
+            {t('🚫 Can’t / avoid — ✕ means you can’t work that day; !!! / !! / ! mean you’d rather not (Wayneday tries hardest for !!!).')}
+            {markChoices.length > 1 ? ` ${t('Pick “only …” to mark one shift instead of the whole day (e.g. only the evening).')}` : ''}
+          </li>
           <li>
             {t('🔒 Lock in — you must work that day, on the shift slot you pick.')}
             {lockChoices.length > 1 ? ` (${lockChoices.map((s) => s.name).join(' / ')})` : ''}
@@ -398,6 +418,19 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
                 </button>
               ))}
             </div>
+          )}
+          {tool !== 'lock' && markChoices.length > 1 && (
+            <label className="inline">
+              {t('on')}{' '}
+              <select aria-label={t('Which shift')} value={markShift} onChange={(e) => setMarkShift(e.target.value)}>
+                <option value="">{t('the whole day')}</option>
+                {markChoices.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {t('only {shift}', { shift: s.name })}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
           {tool === 'lock' && lockChoices.length > 1 && (
             <label className="inline">{t("into")} <select value={lockShift} onChange={(e) => setLockShift(e.target.value)}>
@@ -457,19 +490,19 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
                           title={`${m.name} · ${date}${
                             st.kind === 'lock'
                               ? ` · ${t('locked to {shift}', { shift: config.shifts.find((s) => s.id === st.shiftId)?.name ?? '' })}`
-                              : st.kind === 'unavailable'
-                                ? ` · ${t('Unavailable')}`
-                                : st.kind === 'avoid'
-                                  ? ` · ${t(AVOID_LABEL[st.level])}`
-                                  : ''
+                              : st.kind === 'unavailable' || st.kind === 'avoid'
+                                ? ` · ${marksOn(r, date)
+                                    .map((x) => `${x.level === CANT ? t('Unavailable') : t(AVOID_LABEL[x.level as AvoidLevel])}${x.shiftId ? ` (${config.shifts.find((s) => s.id === x.shiftId)?.name ?? ''})` : ''}`)
+                                    .join(', ')}`
+                                : ''
                           }${why ? ` · ${why}` : needsWhy ? ` · ${t('Why? (required)')}` : ''}`}
                         >
                           {st.kind === 'unavailable'
-                            ? '✕'
+                            ? `✕${st.shifts.length ? ` ${st.shifts.map(shiftShort).join(' ')}` : ''}`
                             : st.kind === 'lock'
                               ? `🔒${config.shifts.length > 1 ? shiftShort(st.shiftId) : ''}`
                               : st.kind === 'avoid'
-                                ? '!'.repeat(st.level)
+                                ? `${'!'.repeat(st.level)}${st.shifts.length ? ` ${st.shifts.map(shiftShort).join(' ')}` : ''}`
                                 : ''}
                         </td>
                       )
@@ -596,7 +629,7 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
                             <td>{t("{n} d", { n: r.minInterval })}</td>
                           </>
                         )}
-                        <td>{r.unavailable.length}</td>
+                        <td>{r.unavailable.length + (r.blocked?.length ?? 0)}</td>
                         <td>{r.avoid?.length ?? 0}</td>
                         <td>{r.locks.length}</td>
                         <td className="note">{r.note}</td>
@@ -650,12 +683,13 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
   );
 }
 
-/** Every ✕ and ! day with its mark, in date order. */
+/** Every marked day with its strongest mark (a day or any shift that day), in date order: one reason per day. */
 function marks(r: MemberResponse) {
-  return [
-    ...r.unavailable.map((date) => ({ date, mark: '✕', required: true })),
-    ...(r.avoid ?? []).map((a) => ({ date: a.date, mark: '!'.repeat(a.level), required: a.level >= 2 })),
-  ].sort((a, b) => a.date.localeCompare(b.date))
+  const dates = [...new Set([...r.unavailable, ...(r.blocked ?? []).map((b) => b.date), ...(r.avoid ?? []).map((a) => a.date)])].sort()
+  return dates.map((date) => {
+    const top = Math.max(...marksOn(r, date).map((x) => x.level))
+    return { date, mark: top === CANT ? '✕' : '!'.repeat(top), required: top >= 2 }
+  })
 }
 
 /** The reasons someone gave (only they and the hosts get them), e.g. "12 Nov ✕ exam". */

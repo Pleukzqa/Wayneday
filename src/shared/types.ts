@@ -315,13 +315,15 @@ export interface MemberResponse {
   reasons?: Record<string, string>
   /** Dates they'd happily take an extra or traded shift (changing the school's roster). */
   offer?: string[]
+  /** Shifts they can't work at all, one shift at a time (✕ on a whole day is in `unavailable`). */
+  blocked?: ShiftMark[]
   /** What matters most to them, most important first (PERSONAL_PRIORITIES; missing ones follow in the default order). */
   priorities?: PersonalPriority[]
 }
 
 /** The ✕, !!! and !! days that still need a reason, in date order. */
 export function missingReasons(r: MemberResponse): string[] {
-  const need = [...r.unavailable, ...(r.avoid ?? []).filter((a) => a.level >= 2).map((a) => a.date)]
+  const need = [...r.unavailable, ...(r.blocked ?? []).map((b) => b.date), ...(r.avoid ?? []).filter((a) => a.level >= 2).map((a) => a.date)]
   return [...new Set(need)].filter((d) => !r.reasons?.[d]?.trim()).sort()
 }
 
@@ -329,6 +331,65 @@ export type AvoidLevel = 1 | 2 | 3
 export interface AvoidDate {
   date: string
   level: AvoidLevel
+  /** Only this shift slot that day (e.g. the evening); missing = the whole day. */
+  shiftId?: string
+}
+
+/** A shift someone can't work at all (✕ for one shift; ✕ for a whole day is in `unavailable`). */
+export interface ShiftMark {
+  date: string
+  shiftId: string
+}
+
+/** How strongly a mark asks: 4 = ✕ can't, 3 / 2 / 1 = !!! / !! / !, 0 = nothing. */
+export type MarkLevel = 0 | 1 | 2 | 3 | 4
+export const CANT = 4
+
+/**
+ * The strongest mark on a shift: a whole-day mark counts for every shift that day. Without a shift, only the
+ * whole day's own mark.
+ */
+export function markOn(r: Pick<MemberResponse, 'unavailable' | 'avoid' | 'blocked'>, date: string, shiftId?: string): MarkLevel {
+  if (r.unavailable.includes(date)) return CANT
+  if (shiftId && r.blocked?.some((b) => b.date === date && b.shiftId === shiftId)) return CANT
+  let lvl = 0
+  for (const a of r.avoid ?? []) if (a.date === date && (!a.shiftId || a.shiftId === shiftId) && a.level > lvl) lvl = a.level
+  return lvl as MarkLevel
+}
+
+/** Can't work this shift (✕ on it, or on the whole day)? */
+export const cantWork = (r: Pick<MemberResponse, 'unavailable' | 'avoid' | 'blocked'>, date: string, shiftId: string) => markOn(r, date, shiftId) === CANT
+
+/** Every mark on a date: the whole day's (shiftId undefined) and each shift's. */
+export function marksOn(r: Pick<MemberResponse, 'unavailable' | 'avoid' | 'blocked'>, date: string): { shiftId?: string; level: MarkLevel }[] {
+  const out: { shiftId?: string; level: MarkLevel }[] = []
+  if (r.unavailable.includes(date)) out.push({ level: CANT })
+  for (const b of r.blocked ?? []) if (b.date === date) out.push({ shiftId: b.shiftId, level: CANT })
+  for (const a of r.avoid ?? []) if (a.date === date) out.push({ ...(a.shiftId ? { shiftId: a.shiftId } : {}), level: a.level })
+  return out
+}
+
+/**
+ * Set the mark on a whole day (no shiftId: replaces every mark that day) or on one shift. Marking one shift of a day
+ * that had a whole-day mark keeps that mark on the day's other shifts (`others`). Level 0 clears.
+ */
+export function setMark<R extends Pick<MemberResponse, 'unavailable' | 'avoid' | 'blocked'>>(r: R, date: string, shiftId: string | undefined, level: MarkLevel, others: string[] = []): R {
+  let unavailable = r.unavailable.filter((d) => d !== date)
+  let avoid = (r.avoid ?? []).filter((a) => a.date !== date || (shiftId !== undefined && a.shiftId !== undefined && a.shiftId !== shiftId))
+  let blocked = (r.blocked ?? []).filter((b) => b.date !== date || (shiftId !== undefined && b.shiftId !== shiftId))
+  if (shiftId !== undefined) {
+    // The whole day's mark stays on the other shifts that day.
+    const day = r.unavailable.includes(date) ? CANT : ((r.avoid ?? []).find((a) => a.date === date && !a.shiftId)?.level ?? 0)
+    for (const o of others.filter((o) => o !== shiftId && !blocked.some((b) => b.date === date && b.shiftId === o) && !avoid.some((a) => a.date === date && a.shiftId === o))) {
+      if (day === CANT) blocked = [...blocked, { date, shiftId: o }]
+      else if (day) avoid = [...avoid, { date, level: day as AvoidLevel, shiftId: o }]
+    }
+  }
+  if (level === CANT) {
+    if (shiftId === undefined) unavailable = [...unavailable, date]
+    else blocked = [...blocked, { date, shiftId }]
+  } else if (level > 0) avoid = [...avoid, { date, level: level as AvoidLevel, ...(shiftId !== undefined ? { shiftId } : {}) }]
+  return { ...r, unavailable, avoid, blocked: blocked.length ? blocked : undefined }
 }
 
 export interface Lock {

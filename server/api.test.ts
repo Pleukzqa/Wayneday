@@ -255,6 +255,18 @@ for (const [kind, makeStore] of stores) {
       const again = (await call('GET', `/sessions/${code}`)).body.session.responses.m
       assert.equal(again.minInterval, 0, 'same-day shifts allowed')
       assert.equal(again.note, 'Two in a row is fine')
+      const marks = {
+        unavailable: ['2026-12-07'],
+        blocked: [{ date: '2026-12-08', shiftId: 'd' }, { date: '2026-12-08', shiftId: 'd' }, { date: 'x', shiftId: 'd' }, { date: '2026-12-09' }],
+        avoid: [{ date: '2026-12-10', level: 2, shiftId: 'd' }, { date: '2026-12-10', level: 1 }, { date: '2026-12-10', level: 3, shiftId: 'd' }],
+        reasons: { '2026-12-08': 'class', '2026-12-10': 'travel', '2026-12-11': 'unmarked' },
+      }
+      await call('PUT', `/sessions/${code}/responses/m`, { body: marks, bearer: m })
+      // Reasons are private: read as the student.
+      const marked = (await call('GET', `/sessions/${code}`, { bearer: m })).body.session.responses.m
+      assert.deepEqual(marked.blocked, [{ date: '2026-12-08', shiftId: 'd' }])
+      assert.deepEqual(marked.avoid, [{ date: '2026-12-10', level: 2, shiftId: 'd' }, { date: '2026-12-10', level: 1 }])
+      assert.deepEqual(marked.reasons, { '2026-12-08': 'class', '2026-12-10': 'travel' })
       assert.deepEqual(r.priorities, ['pattern', 'days', 'exams', 'spacing', 'companions', 'doctors'], 'unknown wishes dropped')
     })
 

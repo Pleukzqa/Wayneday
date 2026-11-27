@@ -4,7 +4,7 @@
 import { shortDate } from './dates.ts'
 import { t } from './i18n.ts'
 import { arrangeStudents, fitCounts, shiftsNeeded, slotQuota, studentOccs, studentResponse } from './students.ts'
-import { coversJob, type Assignment, type MemberResponse, type SessionConfig } from './types.ts'
+import { cantWork, coversJob, type Assignment, type MemberResponse, type SessionConfig } from './types.ts'
 
 export interface Hint {
   why: string
@@ -34,7 +34,7 @@ export function explainNoArrangement(config: SessionConfig, responses: Record<st
   const need = shiftsNeeded(config)
   const resp = students.map((m) => studentResponse(config, responses, m.id))
   const allowed = students.map((m, si) =>
-    occs.filter((o) => !resp[si].unavailable.includes(o.date) && coversJob(m, o.jobId, o.date) && (!quota || (quota.get(o.shiftId) ?? 0) > 0)).map((o) => o.i),
+    occs.filter((o) => !cantWork(resp[si], o.date, o.shiftId) && coversJob(m, o.jobId, o.date) && (!quota || (quota.get(o.shiftId) ?? 0) > 0)).map((o) => o.i),
   )
   const places = occs.reduce((n, o) => n + o.cap, 0)
   const minimum = occs.reduce((n, o) => n + o.min, 0)

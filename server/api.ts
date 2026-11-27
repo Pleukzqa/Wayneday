@@ -332,7 +332,18 @@ function cleanResponse(raw: unknown): MemberResponse {
     avoid: arr(r.avoid, 400)
       .map((a) => a as Record<string, unknown>)
       .filter((a) => isDate(a.date))
-      .map((a) => ({ date: a.date as string, level: int(a.level, 1, 3, 1) as 1 | 2 | 3 })),
+      .map((a) => ({ date: a.date as string, level: int(a.level, 1, 3, 1) as 1 | 2 | 3, ...(str(a.shiftId, 40) ? { shiftId: str(a.shiftId, 40) } : {}) }))
+      // One mark per day, or per shift that day.
+      .filter((a, i, all) => all.findIndex((b) => b.date === a.date && b.shiftId === a.shiftId) === i),
+    ...(Array.isArray(r.blocked) && r.blocked.length
+      ? {
+          blocked: arr(r.blocked, 400)
+            .map((b) => b as Record<string, unknown>)
+            .filter((b) => isDate(b.date) && str(b.shiftId, 40))
+            .map((b) => ({ date: b.date as string, shiftId: str(b.shiftId, 40) }))
+            .filter((b, i, all) => all.findIndex((c) => c.date === b.date && c.shiftId === b.shiftId) === i),
+        }
+      : {}),
     ...(Number(r.ready) > 0 ? { ready: Math.min(Math.floor(Number(r.ready)), Date.now()) } : {}),
     ...reasonsOf(r),
     ...(Array.isArray(r.offer) && r.offer.length ? { offer: [...new Set(arr(r.offer, 400).filter(isDate))].sort() } : {}),
@@ -343,7 +354,9 @@ function cleanResponse(raw: unknown): MemberResponse {
 
 /** Reasons kept only for days that are marked (✕ or any !). */
 function reasonsOf(r: Record<string, unknown>): { reasons?: Record<string, string> } {
-  const marked = new Set([...arr(r.unavailable, 400), ...arr(r.avoid, 400).map((a) => (a as Record<string, unknown>)?.date)].filter(isDate))
+  const marked = new Set(
+    [...arr(r.unavailable, 400), ...[...arr(r.avoid, 400), ...arr(r.blocked, 400)].map((a) => (a as Record<string, unknown>)?.date)].filter(isDate),
+  )
   const raw = (r.reasons && typeof r.reasons === 'object' ? r.reasons : {}) as Record<string, unknown>
   const reasons = Object.fromEntries(
     Object.entries(raw)

@@ -8,10 +8,13 @@
 import { examClash, examNear, examPoints, shiftPoints, shiftRuns, shiftSpan } from './calendar.ts'
 import { addDays, dayDiff, shortDate, weekday } from './dates.ts'
 import { t } from './i18n.ts'
-import { avoidLevel, busyOnShift, placeKey, studentResponse } from './students.ts'
+import { busyOnShift, placeKey, studentResponse } from './students.ts'
 import { personalMultipliers, raised } from './priorities.ts'
 import {
+  CANT,
+  cantWork,
   coversJob,
+  markOn,
   dutyOf,
   fullOrder,
   HOST_PRIORITIES,
@@ -195,8 +198,11 @@ export function adjustRoster(
     basePlaces[p].set(placeKey(x), (basePlaces[p].get(placeKey(x)) ?? 0) + 1)
   }
   const offer = resp.map((r) => new Set(r.offer ?? []))
-  const unavailable = resp.map((r) => new Set(r.unavailable))
-  const level = (p: number, date: string) => (unavailable[p].has(date) ? -1 : avoidLevel(resp[p], date))
+  /** A person's mark on a cell: -1 = ✕ can't, else how much they asked to avoid it (0 = not at all). */
+  const levelOf = (p: number, ci: number) => {
+    const lvl = markOn(resp[p], cells[ci].date, cells[ci].shiftId)
+    return lvl === CANT ? -1 : lvl
+  }
   const locked = resp.map((r) => new Set(r.locks.map((l) => `${l.date}|${l.shiftId}`)))
 
   /** The cells each person holds now. */
@@ -224,7 +230,7 @@ export function adjustRoster(
     const left = new Map(basePlaces[p])
     for (const ci of list) {
       const c = cells[ci]
-      const lv = level(p, c.date)
+      const lv = levelOf(p, ci)
       days += lv < 0 ? UNAVAILABLE_COST : DAY_COST[lv]
       exams += c.examPts
       pts += c.pts
@@ -250,7 +256,7 @@ export function adjustRoster(
       else pattern = gaps.filter((g) => g > (2 * period) / ds.length).length * PATTERN_COST
     }
     // ✕ is a rule, not a preference: it counts in full whatever their order.
-    const hard = list.reduce((n, ci) => n + (level(p, cells[ci].date) < 0 ? UNAVAILABLE_COST : 0), 0)
+    const hard = list.reduce((n, ci) => n + (levelOf(p, ci) < 0 ? UNAVAILABLE_COST : 0), 0)
     return (
       hard +
       w.days * (days - hard) +
@@ -283,7 +289,7 @@ export function adjustRoster(
 
   /** May person p take cell `to`, giving up cell `give` (and holding `list` otherwise)? */
   // Whether each person may ever hold each cell (their ✕ days, places and busy times), worked out once.
-  const mayHold = studs.map((m, p) => cells.map((c) => !unavailable[p].has(c.date) && coversJob(m, c.jobId, c.date) && !busyOnShift(config, m, c.shiftId, c.date)))
+  const mayHold = studs.map((m, p) => cells.map((c) => !cantWork(resp[p], c.date, c.shiftId) && coversJob(m, c.jobId, c.date) && !busyOnShift(config, m, c.shiftId, c.date)))
   const canTake = (p: number, to: number, give: number, list: number[]) => {
     const c = cells[to]
     if (!mayHold[p][to]) return false
@@ -359,7 +365,7 @@ export function adjustRoster(
     }
     // Nobody can swap usefully: three students passing shifts round, starting from a shift on a day asked off.
     if (!best) {
-      const bad = tradable.filter((ci) => owner[ci] >= 0 && level(owner[ci], cells[ci].date) !== 0)
+      const bad = tradable.filter((ci) => owner[ci] >= 0 && levelOf(owner[ci], ci) !== 0)
       for (const a of bad) {
         const pa = owner[a]
         for (const b of tradable) {
@@ -390,9 +396,9 @@ export function adjustRoster(
     const days: [number, number, number, number] = [0, 0, 0, 0]
     own.forEach((p, ci) => {
       if (p < 0) return
-      const lv = level(p, cells[ci].date)
+      const lv = levelOf(p, ci)
       if (lv < 0) days[0]++
-      else if (lv > 0) days[lv]++
+      else if (lv > 0) days[lv as 1 | 2 | 3]++
     })
     const { pts, heavy } = totals(lists)
     return {

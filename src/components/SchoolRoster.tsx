@@ -1,6 +1,6 @@
 // Setup: start from a roster someone else made (the school's), and what matters most when changing it.
 import { useState } from 'react'
-import { examNear } from '../shared/calendar.ts'
+import { examNear, shiftsOn } from '../shared/calendar.ts'
 import { dateRange, shortDate } from '../shared/dates.ts'
 import { t } from '../shared/i18n.ts'
 import { configFromImport, gridFromText, importCounts, importDays, readRosterGrid, type Grid, type ImportedRoster, type ValueKind } from '../shared/importRoster.ts'
@@ -9,7 +9,7 @@ import { personalOrder } from '../shared/priorities.ts'
 import { needsSchool, tradeLines, tradesBetween, type AdjustOption } from '../shared/adjust.ts'
 import { adjustInBackground } from '../runSolver.ts'
 import { exportSchoolXlsx } from '../export.ts'
-import { fullOrder, HOST_PRIORITIES, PERSONAL_PRIORITIES, type AvoidLevel, type HostPriority, type MemberResponse, type PersonalPriority, type SessionConfig, type StudentAssignment } from '../shared/types.ts'
+import { fullOrder, HOST_PRIORITIES, PERSONAL_PRIORITIES, markOn, setMark, type HostPriority, type MarkLevel, type MemberResponse, type PersonalPriority, type SessionConfig, type StudentAssignment } from '../shared/types.ts'
 
 type Edit = (fn: (c: SessionConfig) => SessionConfig) => void
 
@@ -305,15 +305,10 @@ export function MySchoolShifts({
   if (!base) return null
   const mineNow = base.students.filter((x) => x.memberId === memberId).sort((a, b) => (a.date + a.shiftId).localeCompare(b.date + b.shiftId))
   const myDates = new Set(mineNow.map((x) => x.date))
-  const levelOf = (date: string): number => (r.unavailable.includes(date) ? 4 : (r.avoid?.find((a) => a.date === date)?.level ?? 0))
-  const mark = (date: string, level: number) =>
-    set((x) => {
-      const unavailable = x.unavailable.filter((d) => d !== date)
-      const avoid = (x.avoid ?? []).filter((a) => a.date !== date)
-      if (level === 4) unavailable.push(date)
-      else if (level > 0) avoid.push({ date, level: level as AvoidLevel })
-      return { ...x, unavailable, avoid }
-    })
+  // Each mark is for that shift only (a whole-day mark from the calendar shows on every shift that day).
+  const levelOf = (x: StudentAssignment): number => markOn(r, x.date, x.shiftId)
+  const mark = (at: StudentAssignment, level: number) =>
+    set((x) => setMark(x, at.date, at.shiftId, level as MarkLevel, shiftsOn(config, at.date).map((s) => s.id)))
   const shiftName = (id: string) => config.shifts.find((s) => s.id === id)?.name ?? ''
   const placeName = (x: StudentAssignment) => config.jobs.find((j) => j.id === config.shifts.find((s) => s.id === x.shiftId)?.requirements.find((q) => q.id === x.requirementId)?.jobId)?.name ?? ''
   const LEVELS: [number, string, string][] = [
@@ -328,11 +323,11 @@ export function MySchoolShifts({
   return (
     <section className="card">
       <h2>🏫 {t('My shifts from the school')}</h2>
-      <p className="muted small">{t('Mark any shift you need changed — the mark is for the whole day, as in the calendar below. Wayneday then looks for the fewest trades with friends.')}</p>
+      <p className="muted small">{t('Mark any shift you need changed — the mark is for that shift only. Wayneday then looks for the fewest trades with friends.')}</p>
       <table className="mini my-school">
         <tbody>
           {mineNow.map((x) => {
-            const lv = levelOf(x.date)
+            const lv = levelOf(x)
             return (
               <tr key={placeKey(x)}>
                 <td className="nowrap">{shortDate(x.date)}</td>
@@ -343,7 +338,7 @@ export function MySchoolShifts({
                 <td>
                   <div className="segmented small" role="radiogroup" aria-label={shortDate(x.date)}>
                     {LEVELS.map(([v, label, hint]) => (
-                      <button key={v} type="button" role="radio" aria-checked={lv === v} className={lv === v ? 'on' : ''} title={hint} disabled={!editable} onClick={() => mark(x.date, v)}>
+                      <button key={v} type="button" role="radio" aria-checked={lv === v} className={lv === v ? 'on' : ''} title={hint} disabled={!editable} onClick={() => mark(x, v)}>
                         {label}
                       </button>
                     ))}
