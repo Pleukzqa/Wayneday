@@ -193,6 +193,11 @@ label.inline {
   gap: 0.4rem;
   font-weight: 400;
 }
+/* A file picker is wide by default and pushed the page sideways on phones. */
+input[type='file'] {
+  min-width: 0;
+  max-width: 100%;
+}
 label.check {
   flex-direction: row;
   align-items: center;
@@ -483,7 +488,12 @@ table {
   color: var(--muted);
   font-weight: 600;
 }
+/* In a table that scrolls sideways, narrow headers wrapped a word per line (a Thai word per letter) and made every row tall. */
+.scroll-x .mini th {
+  white-space: nowrap;
+}
 .mini td.note {
+  min-width: 11rem;
   max-width: 18rem;
 }
 .mini td.dates {
@@ -1258,6 +1268,10 @@ button.chip-btn.picked:hover:not(:disabled) {
   cursor: pointer;
   font-weight: 600;
 }
+.next-steps .next-now {
+  font-weight: 400;
+  color: var(--accent);
+}
 .next-steps ol {
   list-style: none;
   margin: 0.5rem 0 0;
@@ -1496,6 +1510,7 @@ h2[id] {
 
 .stack-tight {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.35rem;
 }
 .sources {

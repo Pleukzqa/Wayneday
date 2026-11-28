@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { forgetMember, setTokens, api } from '../api.ts'
 import { invitedMemberFromHash, IS_DEMO, sessionHash } from '../routes.ts'
-import { shortDate } from '../shared/dates.ts'
+import { dateSpan, shortDate } from '../shared/dates.ts'
 import { t } from '../shared/i18n.ts'
 import type { Organizer } from '../apiTypes.ts'
 import type { HostNote } from '../shared/types.ts'
@@ -45,7 +45,7 @@ export default function SessionPage({ code }: { code: string }) {
         <div>
           <h1>{session.config.title}</h1>
           <p className="muted small">
-            {session.config.startDate}→ {session.config.endDate}· {session.config.members.length} {t("people ·")}{' '}
+            {dateSpan(session.config.startDate, session.config.endDate)} · {session.config.members.length} {t("people ·")}{' '}
             {statusText(session)}
           </p>
           <Organizers list={organizers} />
@@ -236,7 +236,22 @@ function Organizers({ list }: { list: Organizer[] }) {
 
 /** The host's checklist: what's done and what to do next, each step one tap away. */
 function NextSteps({ session, go }: { session: SessionProps['session']; go: (t: Tab) => void }) {
-  const [open, setOpen] = useState(true)
+  // Remembered on this device: once a host folds the checklist away it stays a single line on every tab.
+  const [open, setOpenState] = useState(() => {
+    try {
+      return localStorage.getItem('wayneday:steps') !== 'closed'
+    } catch {
+      return true
+    }
+  })
+  const setOpen = (o: boolean) => {
+    setOpenState(o)
+    try {
+      localStorage.setItem('wayneday:steps', o ? 'open' : 'closed')
+    } catch {
+      // this tab only
+    }
+  }
   const c = session.config
   const hospital = c.rosterMode === 'hospital'
   const students = c.members.filter((m) => m.type === 'student')
@@ -265,6 +280,7 @@ function NextSteps({ session, go }: { session: SessionProps['session']; go: (t: 
     <details className="next-steps" open={open} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
       <summary>
         🧭 {t('Next steps')} <span className="muted small">{steps.filter((s) => s.done).length}/{steps.length}</span>
+        {!open && next !== -1 && <span className="next-now small"> · 👉 {steps[next].text}</span>}
       </summary>
       <ol>
         {steps.map((s, i) => (

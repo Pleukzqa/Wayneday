@@ -1,4 +1,4 @@
-import { weekdayShort } from './i18n.ts'
+import { getLang, weekdayShort } from './i18n.ts'
 
 // Calendar helpers on plain YYYY-MM-DD strings, computed in UTC so time zones never shift a date.
 
@@ -42,6 +42,31 @@ export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 export function shortDate(s: string): string {
   const d = new Date(parseDate(s))
   return `${weekdayShort()[d.getUTCDay()]} ${d.getUTCDate()}/${d.getUTCMonth() + 1}`
+}
+
+/** "1 Dec 2026" / "1 ธ.ค. 2569", or without the year. */
+export function mediumDate(s: string, year = true): string {
+  if (!isDate(s)) return s
+  return new Date(parseDate(s)).toLocaleDateString(getLang() === 'th' ? 'th-TH' : 'en-GB', {
+    timeZone: 'UTC',
+    day: 'numeric',
+    month: 'short',
+    ...(year ? { year: 'numeric' } : {}),
+  })
+}
+
+/** A period for people to read: "1 – 31 Dec 2026" style, the year once when both ends share it. */
+export function dateSpan(start: string, end: string): string {
+  if (!isDate(start) || !isDate(end)) return `${start} – ${end}`
+  return `${mediumDate(start, start.slice(0, 4) !== end.slice(0, 4))} – ${mediumDate(end)}`
+}
+
+/** 1st, 2nd, 3rd, 4th, 11th, 21st… in English; the plain number in Thai. */
+export function ordinal(n: number): string {
+  if (getLang() === 'th') return String(n)
+  const tens = n % 100
+  const suffix = tens >= 11 && tens <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'
+  return `${n}${suffix}`
 }
 
 /**

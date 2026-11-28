@@ -691,7 +691,11 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
       {schedule && <Concerns {...{ code, session, me, mutate }} open={inReview} date={concernDate} setDate={setConcernDate} />}
       {schedule && !preview && <FeedbackCard {...{ code, session, me, mutate }} />}
       {!shown ? (
-        <p className="muted">{me.isHost ? t("Tap “Find arrangements” to see the possible rosters.") : t("The host hasn’t published a roster yet.")}</p>
+        me.isHost ? (
+          <p className="muted">{t("Tap “Find arrangements” to see the possible rosters.")}</p>
+        ) : (
+          <NoRosterYet session={session} memberId={me.memberId} />
+        )
       ) : (
         <>
           {violations.length > 0 && (
@@ -842,6 +846,26 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
       )}
     </div>
   );
+}
+
+/** A member before the roster is out: what happens next, and what they can do meanwhile. */
+function NoRosterYet({ session, memberId }: { session: SessionProps['session']; memberId?: string | null }) {
+  const c = session.config
+  const member = c.members.find((m) => m.id === memberId)
+  const answers = Boolean(member && (c.rosterMode !== 'hospital' || member.type === 'student'))
+  const ready = Boolean(memberId && session.responses[memberId]?.ready)
+  return (
+    <section className="card empty-state">
+      <h2>⏳ {t('No roster yet')}</h2>
+      <p className="muted">{t('The host hasn’t published a roster yet. When they do, your shifts appear here, and you get time to check them, raise a concern or ask for a swap before it’s final.')}</p>
+      {answers &&
+        (ready ? (
+          <p className="small">✅ {t('You’ve pressed “I’m ready!” — nothing else to do for now.')}</p>
+        ) : (
+          <p className="small">👉 {t('Meanwhile: on the Availability tab, mark the days you can’t do, then press “I’m ready!”.')}</p>
+        ))}
+    </section>
+  )
 }
 
 function AiPanel({ session, roster, from, onImport }: SessionProps & { roster: Roster | null; from?: string; onImport: (r: Roster, notes: string[]) => void }) {

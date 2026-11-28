@@ -3,7 +3,7 @@ import { api } from '../api.ts'
 import { useUnsaved } from '../unsaved.ts'
 import { shiftRuns, shiftsForType, shiftsOn } from '../shared/calendar.ts'
 import { t, typeName } from '../shared/i18n.ts'
-import { dateRange, shortDate, weekday } from '../shared/dates.ts'
+import { dateRange, ordinal, shortDate, weekday } from '../shared/dates.ts'
 import { responseFor } from '../shared/solver.ts'
 import { CANT, DEFAULT_RESPONSE, marksOn, missingReasons, setMark, type MarkLevel as Mark, type AnswerChange, type AvoidLevel, type HostNote, type MemberResponse } from '../shared/types.ts'
 import type { SessionProps } from './props.ts'
@@ -224,7 +224,7 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
       ? t('Two shifts on the same day are OK, back to back (e.g. 08–16 then 16–24).')
       : n === 1
         ? t('Consecutive days are OK.')
-        : t('e.g. a shift on the 1st means the next is on the {d}th at the earliest.', { d: n + 1 })
+        : t('e.g. a shift on the 1st means the next is on the {day} at the earliest.', { day: ordinal(n + 1) })
   // A short label for a shift in a cell: its name when short, else its start time (e.g. 16:00).
   const shiftShort = (id: string) => {
     const s = config.shifts.find((x) => x.id === id)
@@ -303,76 +303,23 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
           "Your shifts come from the hospital roster, so there’s nothing for you to fill in here. Students’ answers are below."
         )}</p>
       )}
-      {mine && me.memberId && (
-        <section className="card">
-          <h2>🙋 {t('My preferences')}</h2>
-          <div className="row wrap">
-            <div className="segmented" role="radiogroup" aria-label={t("Shift pattern")}>
-              {(
-                [
-                  ['distributed', 'Spread out', 'Shifts evenly spaced across the period'],
-                  ['dense', 'Grouped', 'Shifts close together, at your minimum interval'],
-                ] as const
-              ).map(([v, label, hint]) => (
-                <button
-                  key={v}
-                  role="radio"
-                  aria-checked={mine.preference === v}
-                  className={mine.preference === v ? 'on' : ''}
-                  title={t(hint)}
-                  disabled={!canEdit(me.memberId!)}
-                  onClick={() => setPref((r) => ({ ...r, preference: v }))}
-                >
-                  {v === 'distributed' ? '🌤️' : '📦'} {t(label)}
-                </button>
-              ))}
-            </div>
-            <label className="inline">{t("At least")} <input
-                type="number"
-                min={minGapAllowed}
-                max={60}
-                value={mine.minInterval}
-                disabled={!canEdit(me.memberId)}
-                onChange={(e) => setPref((r) => ({ ...r, minInterval: Math.max(minGapAllowed, Math.floor(Number(e.target.value)) || 0) }))}
-              /> {t("days between shifts")}</label>
-          </div>
-          <p className="muted small">
-            {gapText(mine.minInterval)}{' '}
-            {t('Spread-out preferences are given priority; grouped shifts are packed as close as your interval allows.')}
-          </p>
-        </section>
-      )}
-      {mine && me.memberId && config.baseline && (
-        <MySchoolShifts config={config} memberId={me.memberId} current={session.schedule?.students ?? config.baseline.students} r={mine} editable={canEdit(me.memberId)} set={setPref} />
-      )}
-      {mine && me.memberId && myType === 'student' && <MyPriorities config={config} r={mine} editable={canEdit(me.memberId)} set={setPref} />}
-      {mine && me.memberId && (
-        <section className="card">
-          <h2>💬 {t('Anything else?')}</h2>
-          <label>
-            <span className="muted small">{t('Needs or concerns the options above don’t cover. Only you and the hosts see it; the hosts see it beside your trades, and the AI hand-off includes it.')}</span>
-            <textarea
-              rows={3}
-              maxLength={1000}
-              value={mine.note}
-              disabled={!canEdit(me.memberId)}
-              placeholder={t('e.g. I’d like 24/12 evening off to travel home; I’m happy to do two shifts in a row on weekends; please not with the same group every time')}
-              onChange={(e) => update(me.memberId!, (r) => ({ ...r, note: e.target.value }))}
-            />
-          </label>
-        </section>
-      )}
       <section className="card">
         <div className="row wrap between">
           <h2>{t("🗓️ Availability")}</h2>
-          <span className={`small ${saveState === 'error' ? 'error' : 'muted'}`}>
+          {(me.isHost || iAnswer) && <span className={`small ${saveState === 'error' ? 'error' : 'muted'}`}>
             {saveState === 'saving' || Object.keys(pending).length ? t('Saving…') : saveState === 'error' ? t('Couldn’t save — retrying on next change') : `✓ ${t('Saved')}`}
-          </span>
+          </span>}
         </div>
         <p className="muted small">
-          {me.memberId ? t('Edit your own column; everyone’s answers are visible.') : me.isHost ? t('Everyone’s answers are visible.') : t('Log in above to fill in your column.')}{' '}
-          {t('Pick a tool, then tap or drag over cells.')}
+          {iAnswer
+            ? `${t('Edit your own column; everyone’s answers are visible.')} ${t('Pick a tool, then tap or drag over cells.')}`
+            : me.isHost
+              ? `${t('Everyone’s answers are visible.')} ${t('Pick a tool, then tap or drag over cells.')}`
+              : me.memberId
+                ? t('Everyone’s answers are visible.')
+                : t('Log in above to fill in your column.')}
         </p>
+        {(me.isHost || iAnswer) && (<>
         <ul className="howto small">
           <li>
             {t('🚫 Can’t / avoid — ✕ means you can’t work that day; !!! / !! / ! mean you’d rather not (Wayneday tries hardest for !!!).')}
@@ -443,6 +390,7 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
             </label>
           )}
         </div>
+        </>)}
         {notice && <p className="small warn-text">{notice}</p>}
         <Expandable title={t("🗓️ Availability")}>
         <div className="scroll-x grid-wrap">
@@ -521,6 +469,65 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
           editable={canEdit(me.memberId)}
           set={(date, text) => update(me.memberId!, (r) => ({ ...r, reasons: { ...r.reasons, [date]: text } }))}
         />
+      )}
+      {mine && me.memberId && (
+        <section className="card">
+          <h2>🙋 {t('My preferences')}</h2>
+          <div className="row wrap">
+            <div className="segmented" role="radiogroup" aria-label={t("Shift pattern")}>
+              {(
+                [
+                  ['distributed', 'Spread out', 'Shifts evenly spaced across the period'],
+                  ['dense', 'Grouped', 'Shifts close together, at your minimum interval'],
+                ] as const
+              ).map(([v, label, hint]) => (
+                <button
+                  key={v}
+                  role="radio"
+                  aria-checked={mine.preference === v}
+                  className={mine.preference === v ? 'on' : ''}
+                  title={t(hint)}
+                  disabled={!canEdit(me.memberId!)}
+                  onClick={() => setPref((r) => ({ ...r, preference: v }))}
+                >
+                  {v === 'distributed' ? '🌤️' : '📦'} {t(label)}
+                </button>
+              ))}
+            </div>
+            <label className="inline">{t("At least")} <input
+                type="number"
+                min={minGapAllowed}
+                max={60}
+                value={mine.minInterval}
+                disabled={!canEdit(me.memberId)}
+                onChange={(e) => setPref((r) => ({ ...r, minInterval: Math.max(minGapAllowed, Math.floor(Number(e.target.value)) || 0) }))}
+              /> {t("days between shifts")}</label>
+          </div>
+          <p className="muted small">
+            {gapText(mine.minInterval)}{' '}
+            {t('Spread-out preferences are given priority; grouped shifts are packed as close as your interval allows.')}
+          </p>
+        </section>
+      )}
+      {mine && me.memberId && config.baseline && (
+        <MySchoolShifts config={config} memberId={me.memberId} current={session.schedule?.students ?? config.baseline.students} r={mine} editable={canEdit(me.memberId)} set={setPref} />
+      )}
+      {mine && me.memberId && myType === 'student' && <MyPriorities config={config} r={mine} editable={canEdit(me.memberId)} set={setPref} />}
+      {mine && me.memberId && (
+        <section className="card">
+          <h2>💬 {t('Anything else?')}</h2>
+          <label>
+            <span className="muted small">{t('Needs or concerns the options above don’t cover. Only you and the hosts see it; the hosts see it beside your trades, and the AI hand-off includes it.')}</span>
+            <textarea
+              rows={3}
+              maxLength={1000}
+              value={mine.note}
+              disabled={!canEdit(me.memberId)}
+              placeholder={t('e.g. I’d like 24/12 evening off to travel home; I’m happy to do two shifts in a row on weekends; please not with the same group every time')}
+              onChange={(e) => update(me.memberId!, (r) => ({ ...r, note: e.target.value }))}
+            />
+          </label>
+        </section>
       )}
       {mine && me.memberId && (
         <section className={`card ready-card ${mine.ready ? 'is-ready' : ''}`}>
