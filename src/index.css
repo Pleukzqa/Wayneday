@@ -1268,6 +1268,31 @@ button.chip-btn.picked:hover:not(:disabled) {
   cursor: pointer;
   font-weight: 600;
 }
+.guide {
+  border-color: var(--accent);
+  gap: 0.5rem;
+}
+.guide-head {
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.guide-head h2 {
+  margin: 0;
+}
+.guide ol {
+  margin: 0.3rem 0 0;
+  padding-left: 1.3rem;
+  display: grid;
+  gap: 0.2rem;
+}
+.guide-ok {
+  align-self: flex-start;
+}
+.guide-reopen {
+  display: flex;
+  justify-content: flex-end;
+  margin-block: -0.4rem;
+}
 .next-steps .next-now {
   font-weight: 400;
   color: var(--accent);
@@ -2317,4 +2342,8 @@ body.no-scroll {
 }
 .want-date {
   min-width: 5.5rem;
+}
+.guide-head .badge {
+  flex-shrink: 0;
+  white-space: nowrap;
 }

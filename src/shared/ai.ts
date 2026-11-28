@@ -327,7 +327,8 @@ function personLine(
   if (r.locks.length) parts.push(`MUST work ${r.locks.map((l) => `${shiftName(l.shiftId)} on ${l.date}`).join(', ')}`)
   if (m.type === 'student') {
     if (r.offer?.length) parts.push(`happy to take a shift on: ${r.offer.join(', ')}`)
-    if (r.priorities?.length) parts.push(`what matters most to them, in order: ${personalOrder(config, r).map((p) => PRIORITY_WORDS[p]).join(' > ')}`)
+    const order = r.priorities?.length ? personalOrder(config, r) : []
+    if (order.length > 1) parts.push(`what matters most to them, in order: ${order.map((p) => PRIORITY_WORDS[p]).join(' > ')}`)
   }
   if (r.note.trim()) parts.push(`note: "${r.note.trim()}"`)
   return `- "${m.name}": ${parts.join('; ')}`

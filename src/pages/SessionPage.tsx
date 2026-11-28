@@ -12,6 +12,7 @@ import AvailabilityTab from '../components/AvailabilityTab.tsx'
 import RosterTab from '../components/RosterTab.tsx'
 import type { SessionProps } from '../components/props.ts'
 import { HostsCard, HostSignIn } from '../components/Hosts.tsx'
+import TabGuide from '../components/TabGuide.tsx'
 import { googleClientId } from '../google.ts'
 import { rosterAlerts } from '../shared/students.ts'
 
@@ -97,6 +98,7 @@ export default function SessionPage({ code }: { code: string }) {
         ))}
       </nav>
       {me.isHost && <NextSteps session={session} go={setTab} />}
+      <TabGuide key={current} tab={current} session={session} me={me} />
       {current === 'setup' && google && me.isHost && <HostsCard code={code} me={me} mutate={mutate} hosts={hosts ?? []} />}
       {current === 'setup' && <SetupTab {...props} />}
       {current === 'availability' && <AvailabilityTab {...props} />}
