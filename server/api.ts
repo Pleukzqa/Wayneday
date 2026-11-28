@@ -905,7 +905,7 @@ export function createApi(opts: ApiOptions) {
     handle((req) => {
       const raw = arr((req.body as { trades?: unknown })?.trades, 100)
       const trades = raw.map((t) =>
-        arr(t, 6).map((m) => {
+        arr(t, 12).map((m) => {
           const o = (m ?? {}) as Record<string, unknown>
           return { memberId: str(o.memberId, 40), from: spot(o.from), to: spot(o.to) }
         }),

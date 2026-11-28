@@ -288,3 +288,12 @@ test('spread out: with a premade roster it counts only for someone who chose it'
   assert.equal(m.own[1].pattern, 0)
   assert.ok(m.own[0].spacing > m.own[1].spacing)
 })
+
+test('trades to send: two-person swaps are found first, even when the changes could be read as one long chain', () => {
+  const at = (date: string, memberId: string): StudentAssignment => ({ date, shiftId: 'd', requirementId: 'p', memberId })
+  // x and y swap days 1 and 2; x and z swap days 3 and 4. Read greedily from x's first shift it could be one chain.
+  const before = [at('2026-12-01', 'x'), at('2026-12-02', 'y'), at('2026-12-03', 'x'), at('2026-12-04', 'z')]
+  const after = [at('2026-12-01', 'y'), at('2026-12-02', 'x'), at('2026-12-03', 'z'), at('2026-12-04', 'x')]
+  const trades = tradesBetween(before, after)
+  assert.deepEqual(trades.map((tr) => tr.moves.length), [2, 2])
+})

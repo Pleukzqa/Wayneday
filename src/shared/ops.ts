@@ -457,7 +457,7 @@ export function suggestTrades(s: PublicSession, actor: Actor, trades: TradePropo
   if (!s.config.baseline && !s.schedule) throw new OpError(409, 'Publish the roster first')
   const fresh: TradeProposal[] = []
   for (const moves of trades.slice(0, 100)) {
-    if (!validMoves(moves, 6)) throw new OpError(400, 'A trade is between 2–6 different people')
+    if (!validMoves(moves, 12)) throw new OpError(400, 'A trade is between 2–12 different people')
     if (!fitsNowOrPlanned(s, moves)) throw new OpError(409, 'A suggested trade no longer fits the roster; suggest again')
     fresh.push({ id: newId(), moves: copyMoves(moves), agreed: [], status: 'suggested', createdAt: Date.now() })
   }

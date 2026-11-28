@@ -666,19 +666,49 @@ export function rosterDiff(before: StudentAssignment[], after: StudentAssignment
 }
 
 /**
- * The changes from one roster to another as trades: chains of people each giving up one shift and taking another
- * (two people swapping is the usual one). Anything that isn't a full chain is listed on its own.
+ * The changes from one roster to another as trades: two people swapping first, then three passing shifts round, then
+ * longer chains of people each giving up one shift and taking another. Anything that isn't a full chain is listed on
+ * its own. (Who gives which of their shifts for which is free when someone gives several, so short trades are found
+ * first: they're easier to agree to.)
  */
 export function tradesBetween(before: StudentAssignment[], after: StudentAssignment[]): Trade[] {
   const { left, joined } = rosterDiff(before, after)
   const used = new Set<StudentAssignment>()
   const out: Trade[] = []
+  const free = (xs: StudentAssignment[], f: (x: StudentAssignment) => boolean) => xs.filter((x) => !used.has(x) && f(x))
+  /** Closed chains of exactly `size` different people, starting from `start`: each takes what the next gives. */
+  const cycle = (start: StudentAssignment, size: number): Trade['moves'] | null => {
+    const go = (chain: Trade['moves'], give: StudentAssignment): Trade['moves'] | null => {
+      for (const took of free(joined, (j) => j.memberId === give.memberId && !chain.some((m) => m.to === j))) {
+        const moves = [...chain, { memberId: give.memberId, from: give, to: took }]
+        if (moves.length === size) {
+          if (placeKey(took) === placeKey(start)) return moves
+          continue
+        }
+        for (const next of free(left, (l) => placeKey(l) === placeKey(took) && !moves.some((m) => m.memberId === l.memberId))) {
+          const done = go(moves, next)
+          if (done) return done
+        }
+      }
+      return null
+    }
+    return go([], start)
+  }
+  for (const size of [2, 3, 4, 5, 6]) {
+    for (const start of left) {
+      if (used.has(start)) continue
+      const moves = cycle(start, size)
+      if (!moves) continue
+      for (const m of moves) used.add(m.from).add(m.to)
+      out.push({ moves })
+    }
+  }
   for (const start of left) {
     if (used.has(start)) continue
     // Follow: who took the shift this person left, then what that person left, until back at the start.
     const chain: { memberId: string; from: StudentAssignment; to: StudentAssignment }[] = []
     let cur = start
-    for (let guard = 0; guard < 10; guard++) {
+    for (let guard = 0; guard < 40; guard++) {
       used.add(cur)
       const took = joined.find((j) => !used.has(j) && j.memberId === cur.memberId)
       if (!took) break
