@@ -330,8 +330,9 @@ export function MySchoolShifts({
     [4, '✕', t('Can’t do it at all')],
   ]
   // Shifts I could trade in: every shift with students that I'm not on.
-  const wants = new Set((r.wants ?? []).map((w) => `${w.date}|${w.shiftId}`))
   const onDuty = new Set(mineNow.map((x) => `${x.date}|${x.shiftId}`))
+  // 🔒 on a shift they don't hold (from the grid: "put me on it") counts as one to trade in.
+  const wants = new Set([...(r.wants ?? []), ...r.locks.filter((l) => !onDuty.has(`${l.date}|${l.shiftId}`))].map((w) => `${w.date}|${w.shiftId}`))
   const takeable = dateRange(config.startDate, config.endDate).map((date) => ({
     date,
     shifts: config.shifts.filter((sh) => current.some((x) => x.date === date && x.shiftId === sh.id && x.memberId !== memberId) && !onDuty.has(`${date}|${sh.id}`)),
@@ -340,7 +341,8 @@ export function MySchoolShifts({
     set((x) => {
       const k = `${date}|${shiftId}`
       const list = (x.wants ?? []).filter((w) => `${w.date}|${w.shiftId}` !== k)
-      return { ...x, wants: wants.has(k) ? list : [...list, { date, shiftId }] }
+      if (!wants.has(k)) return { ...x, wants: [...list, { date, shiftId }] }
+      return { ...x, wants: list, locks: x.locks.filter((l) => `${l.date}|${l.shiftId}` !== k) }
     })
   // How they'd like their shifts: grouped (two back to back in a day is fine), either way, or spread out.
   const shape = r.preference === 'dense' ? 'grouped' : r.spread ? 'spread' : 'either'
@@ -908,7 +910,9 @@ export function TradesCard({ code, session, me, mutate }: SessionProps) {
     const out: string[] = []
     const lvl = markOn(r, m.from.date, m.from.shiftId)
     if (lvl) out.push(lvl === CANT ? t('frees a ✕ shift') : t('frees a {mark} shift', { mark: '!'.repeat(lvl) }))
-    if ((r.wants ?? []).some((w) => w.date === m.to.date && w.shiftId === m.to.shiftId)) out.push(t('a shift they wanted'))
+    const school = config.baseline?.students ?? []
+    const lockedIn = r.locks.some((l) => l.date === m.to.date && l.shiftId === m.to.shiftId && !school.some((x) => x.memberId === m.memberId && x.date === l.date && x.shiftId === l.shiftId))
+    if (lockedIn || (r.wants ?? []).some((w) => w.date === m.to.date && w.shiftId === m.to.shiftId)) out.push(t('a shift they wanted'))
     // Asked to cram: the shift taken sits next to another of theirs that day.
     const theirs = workingStudents(session).filter((x) => x.memberId === m.memberId && placeKey(x) !== placeKey(m.from))
     if (r.preference === 'dense' && r.minInterval === 0 && theirs.some((x) => x.date === m.to.date)) out.push(t('two shifts in one day'))

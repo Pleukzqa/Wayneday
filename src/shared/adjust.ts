@@ -227,7 +227,9 @@ export function tradeModel(
     basePlaces[p].set(placeKey(x), (basePlaces[p].get(placeKey(x)) ?? 0) + 1)
   }
   const offer = resp.map((r) => new Set(r.offer ?? []))
-  const wants = resp.map((r) => new Set((r.wants ?? []).map((x) => `${x.date}|${x.shiftId}`)))
+  // Shifts to trade in: picked as such, or 🔒 on a shift they don't hold (on the grid 🔒 means "put me on it").
+  const holds = studs.map((m) => new Set(baseline.filter((x) => x.memberId === m.id).map((x) => `${x.date}|${x.shiftId}`)))
+  const wants = resp.map((r, p) => new Set([...(r.wants ?? []), ...r.locks.filter((l) => !holds[p].has(`${l.date}|${l.shiftId}`))].map((x) => `${x.date}|${x.shiftId}`)))
   /** A person's mark on a cell: -1 = ✕ can't, else how much they asked to avoid it (0 = not at all). */
   const levelOf = (p: number, ci: number) => {
     const lvl = markOn(resp[p], cells[ci].date, cells[ci].shiftId)

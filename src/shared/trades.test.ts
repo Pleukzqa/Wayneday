@@ -297,3 +297,19 @@ test('trades to send: two-person swaps are found first, even when the changes co
   const trades = tradesBetween(before, after)
   assert.deepEqual(trades.map((tr) => tr.moves.length), [2, 2])
 })
+
+test('🔒 on a shift someone doesn’t hold (the grid’s “put me on it”) counts as a shift to trade in', () => {
+  const s = school()
+  s.config.anyKind = true
+  const base = s.config.baseline!.students
+  const me = s.config.members[0].id
+  const mine = base.filter((x) => x.memberId === me).map((x) => Date.parse(x.date))
+  const theirs = base.find((x) => x.memberId !== me && mine.every((d) => Math.abs(d - Date.parse(x.date)) >= 86_400_000))!
+  const answers = {
+    [me]: resp({ minInterval: 1, locks: [{ date: theirs.date, shiftId: theirs.shiftId }] }),
+    [theirs.memberId]: setMark(resp({}), theirs.date, theirs.shiftId, 1),
+  }
+  const opts = adjustRoster(s.config, answers, { students: base }, { likeForLike: false })
+  assert.ok(opts.length > 0)
+  assert.ok(opts[opts.length - 1].students.some((x) => x.memberId === me && x.date === theirs.date && x.shiftId === theirs.shiftId))
+})
