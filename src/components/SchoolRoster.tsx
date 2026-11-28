@@ -664,12 +664,11 @@ export function SchoolChanges({ config, students, meId }: { config: SessionConfi
  * to see whether it suits the people on it; when it doesn't, a three-way trade. Propose it in Wayneday, or copy it to
  * arrange in person.
  */
-export function TradeFinder({ code, session, me, mutate }: SessionProps) {
+export function TradeFinder({ code, session, me, mutate, giveKey, setGiveKey }: SessionProps & { giveKey: string; setGiveKey: (k: string) => void }) {
   const { config } = session
   const studs = config.members.filter((m) => m.type === 'student')
   const iAmStudent = Boolean(me.memberId && studs.some((m) => m.id === me.memberId))
   const [who, setWho] = useState(iAmStudent ? me.memberId! : '')
-  const [giveKey, setGiveKey] = useState('')
   const [wantKey, setWantKey] = useState('')
   const [copied, setCopied] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)

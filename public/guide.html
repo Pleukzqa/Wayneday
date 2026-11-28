@@ -125,8 +125,9 @@
   /* Things you see in the app */
   .ui {
     display: inline-block; font-size: 0.88em; font-weight: 600; padding: 0.02rem 0.45rem; border-radius: 6px;
-    background: var(--surface-2); border: 1px solid var(--border); white-space: nowrap;
+    background: var(--surface-2); border: 1px solid var(--border); white-space: nowrap; max-width: 100%; overflow-wrap: anywhere;
   }
+  .ui.long { white-space: normal; }
   .code { font-family: var(--mono); font-size: 0.9em; background: var(--accent-soft); padding: 0.05rem 0.5rem; border-radius: 999px; white-space: nowrap; }
 
   /* The availability marks, as they look in the grid */
@@ -218,6 +219,12 @@
         <strong><span lang="th">ผู้จัด / ผู้จัดร่วม</span><span lang="en">Host / co-host</span></strong>
         <span class="muted small" lang="th">คนที่ตั้งค่าเวร กดจัด และเผยแพร่ตาราง เข้าสู่ระบบด้วย Google</span>
         <span class="muted small" lang="en">You set up the shifts, arrange and publish the roster. Signs in with Google.</span>
+        <span class="go"><span lang="th">ดูขั้นตอน →</span><span lang="en">See the steps →</span></span>
+      </a>
+      <a class="role" href="#school">
+        <strong><span lang="th">คณะจัดตารางมาให้แล้ว</span><span lang="en">The school made the roster</span></strong>
+        <span class="muted small" lang="th">แลกเวรจากตารางของคณะ ทั้งก่อนและหลังเผยแพร่</span>
+        <span class="muted small" lang="en">Trading shifts from the school’s roster, before and after it’s published.</span>
         <span class="go"><span lang="th">ดูขั้นตอน →</span><span lang="en">See the steps →</span></span>
       </a>
     </div>
@@ -409,6 +416,72 @@
         <div class="step-body">
           <p lang="th"><span class="ui">ส่งออก</span> เป็น Excel, CSV, รูปภาพ, Google Sheets หรือปฏิทิน เพิ่มเพื่อนที่ช่วยจัดได้ที่ <span class="ui">ตั้งค่า → 👑 ผู้จัด</span> ด้วยอีเมล Google ของเขา ผู้จัดร่วมทำได้ทุกอย่าง ยกเว้นเพิ่มหรือลบผู้จัด</p>
           <p lang="en"><span class="ui">Export</span> to Excel, CSV, an image, Google Sheets or calendars. Add a friend who helps under <span class="ui">Setup → 👑 Hosts</span> with their Google email; co-hosts can do everything except manage hosts.</p>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <hr />
+
+  <!-- ============ SCHOOL ROSTER ============ -->
+  <section id="school" aria-labelledby="school-h">
+    <p class="eyebrow"><span lang="th">เมื่อคณะจัดตารางมาให้แล้ว</span><span lang="en">When the school already made the roster</span></p>
+    <h2 id="school-h"><span lang="th">แลกเวรจากตารางของคณะ</span><span lang="en">Trading from the school’s roster</span></h2>
+    <p class="muted" lang="th">ผู้จัดนำเข้าตารางของคณะ (Excel) ตารางนี้เป็นจุดเริ่มต้น ที่ของแต่ละเวรไม่เปลี่ยน เปลี่ยนได้แค่ว่าใครอยู่เวรไหน ด้วยการแลกกันระหว่างนิสิต ทุกการแลกต้องให้ทุกคนในการแลกตกลง และผู้จัดอนุมัติ</p>
+    <p class="muted" lang="en">The host imports the school’s roster (Excel) and it becomes the starting point. Places never change: only who works which shift, by trades between students. Every trade needs everyone in it to agree and a host to approve.</p>
+    <ol class="steps">
+      <li>
+        <h3><span lang="th">นิสิต: บอกว่าอยากเก็บหรือแลกเวรไหน</span><span lang="en">Students: say which shifts to keep or trade</span></h3>
+        <div class="step-body">
+          <p lang="th">ในแท็บ <span class="ui">🗓️ วันว่าง</span> การ์ด <span class="ui">🔁 เวรของฉันและการแลกเวร</span>:</p>
+          <p lang="en">In the <span class="ui">🗓️ Availability</span> tab, on <span class="ui">🔁 My shifts and trades</span>:</p>
+          <ul lang="th">
+            <li><b>แลกออก หรือเก็บไว้</b>: แต่ละเวรของคุณ เลือก 🔒 เก็บไว้, ✓ อย่างไรก็ได้, ! / !! / !!! อยากแลกออก (มากขึ้นตามจำนวน !) หรือ ✕ ขึ้นไม่ได้เลย</li>
+            <li><b>เวรที่อยากแลกเข้า</b>: แตะเวรที่อยากได้</li>
+            <li><b>เวรติดกันหรือห่างกัน</b>: 🧱 อยู่ใกล้กัน (ขึ้น 08–16 ต่อ 16–24 ในวันเดียวได้) ⚖️ อย่างไรก็ได้ หรือ 🌤️ กระจาย</li>
+            <li>เขียนเรื่องอื่นในช่อง <span class="ui">💬 มีอะไรอีกไหม?</span> (เห็นแค่คุณกับผู้จัด) แล้วกด <span class="ui">พร้อมแล้ว!</span></li>
+          </ul>
+          <ul lang="en">
+            <li><b>Trade out, or keep</b>: for each of your shifts pick 🔒 keep, ✓ either way, ! / !! / !!! want to trade it out (more ! = more important), or ✕ can’t do it at all.</li>
+            <li><b>Shifts I’d like to trade in</b>: tap the shifts you’d like.</li>
+            <li><b>Together or apart</b>: 🧱 Grouped (08–16 then 16–24 in one day is fine), ⚖️ Either way, or 🌤️ Spread out.</li>
+            <li>Anything else goes in <span class="ui">💬 Anything else?</span> (only you and the hosts see it). Then press <span class="ui">I’m ready!</span></li>
+          </ul>
+        </div>
+      </li>
+      <li>
+        <h3><span lang="th">ผู้จัด: จัดตาราง แล้วส่งการแลก</span><span lang="en">Host: make the roster and send the trades</span></h3>
+        <div class="step-body">
+          <p lang="th">ในแท็บ <span class="ui">📋 ตารางเวร</span> กด <span class="ui long">🔁 จัดตาราง: แลกน้อยที่สุดที่ทุกคนพอใจ</span> Wayneday หาการแลกให้น้อยที่สุดที่ตรงกับคำตอบของทุกคน ดูตารางที่ได้ (ช่องที่เปลี่ยนเป็นสีเหลือง) และ <span class="ui">แต่ละคนแลกอย่างไร</span> แล้วกด <span class="ui long">📨 ส่งการแลกให้คนที่เกี่ยวข้อง</span></p>
+          <p lang="en">In the <span class="ui">📋 Roster</span> tab, press <span class="ui long">🔁 Make the roster: fewest trades that suit everyone</span>. Wayneday finds the fewest trades that fit everyone’s answers. Look at the roster (changed cells in yellow) and <span class="ui">How each person trades</span>, then press <span class="ui long">📨 Send these trades to the people in them</span>.</p>
+          <p class="muted small" lang="th">ไม่ต้องเผยแพร่ก็แลกได้ ทุกคนตอบบนตารางของคณะที่รวมการแลกที่อนุมัติแล้ว เผยแพร่เมื่ออยากให้ทุกคนเห็นเป็นตาราง</p>
+          <p class="muted small" lang="en">Trading works without publishing: everyone answers on the school’s roster with the approved trades made. Publish when you want everyone to see it as a table.</p>
+        </div>
+      </li>
+      <li>
+        <h3><span lang="th">ทุกคน: ตกลงหรือปฏิเสธการแลก</span><span lang="en">Everyone: agree or say no</span></h3>
+        <div class="step-body">
+          <p lang="th">การแลกที่เกี่ยวกับคุณอยู่ใน <span class="ui">การแลกเวรที่แนะนำให้คุณ</span> พร้อมเหตุผล (เช่น ได้เวรที่อยากได้) กด <span class="ui">เห็นด้วย</span> หรือ <span class="ui">ไม่เอา</span> เมื่อทุกคนในการแลกเห็นด้วย ผู้จัดกด <span class="ui">อนุมัติ</span> แล้วตารางจะเปลี่ยน การแลกอื่นที่ใช้เวรเดียวกันจะปิดไปเอง</p>
+          <p lang="en">Trades with you in them are under <span class="ui">Trades suggested for you</span>, with why (e.g. a shift you wanted). Press <span class="ui">Agree</span> or <span class="ui">No thanks</span>. Once everyone in it agrees, a host presses <span class="ui">Approve</span> and the roster changes. Other trades that used the same shifts close by themselves.</p>
+        </div>
+      </li>
+      <li>
+        <h3><span lang="th">หลังเผยแพร่: แลกเวรด้วยตัวเอง</span><span lang="en">After it’s published: trade a shift yourself</span></h3>
+        <div class="step-body">
+          <p lang="th">แตะเวร <b>ของคุณเอง</b> ในตาราง (หรือเลือกใน <span class="ui">🔎 หาคนแลกเวร</span>) Wayneday จะแสดงว่าแลกกับใครได้ เรียงจากที่เหมาะที่สุด:</p>
+          <p lang="en">Tap <b>your own</b> shift in the roster (or pick it in <span class="ui">🔎 Find a trade for a shift</span>). Wayneday lists who you could trade with, best fit first:</p>
+          <ul lang="th">
+            <li>✅ เหมาะกับเขา (เช่น ได้เวรที่เขาอยากได้ หรือได้ปล่อยเวรที่เขาทำ !! ไว้) · 🙂 ไม่ขัดกับที่เขาตอบไว้ · ⚠️ ขัดกับที่เขาตอบไว้</li>
+            <li>อยากได้เวรไหนเป็นพิเศษ? เลือกที่ <span class="ui">อยากได้แทน</span> Wayneday บอกว่าคนในเวรนั้นแลกตรง ๆ ได้ไหม และเพราะอะไร ถ้าไม่ได้ จะหา <b>การแลกสามทาง</b>: คุณได้เวรที่อยากได้ เขาได้เวรอื่นที่ไม่ขัดกับคำตอบ</li>
+            <li>กด <span class="ui">📨 เสนอใน Wayneday</span> (นับว่าคุณเห็นด้วยแล้ว) อีกคนตกลง ผู้จัดอนุมัติ ตารางที่เผยแพร่จะเปลี่ยนให้ หรือกด <span class="ui">📋 คัดลอกไปคุยกันเอง</span> แล้วส่งใน LINE</li>
+          </ul>
+          <ul lang="en">
+            <li>✅ suits them (e.g. a shift they wanted, or frees one they marked !!) · 🙂 nothing in their answers against it · ⚠️ against their answers.</li>
+            <li>Want a particular shift? Pick it under <span class="ui">Instead</span>: Wayneday says whether a straight swap works with each person on it, and why not. If none does, it finds a <b>three-way trade</b>: you get the shift you asked for, and they get another one they don’t mind.</li>
+            <li>Press <span class="ui">📨 Propose in Wayneday</span> (you count as agreed): the others agree, a host approves, and the published roster changes. Or press <span class="ui">📋 Copy to arrange in person</span> and send it in LINE.</li>
+          </ul>
+          <p class="muted small" lang="th">ระหว่างช่วงตรวจ แตะวันอื่นเพื่อเขียนข้อทักท้วงได้เหมือนเดิม หลังผู้จัดกด <span class="ui">✅ ยืนยันฉบับสุดท้าย</span> ยังแลกได้ผ่านผู้จัด การ์ด <span class="ui">การเปลี่ยนจากตารางของคณะ</span> บอกว่าแต่ละคนแลกอะไร และผู้จัดส่งให้ผู้ประสานงานของคณะได้ (คัดลอก หรือ Excel แบบตารางของคณะ)</p>
+          <p class="muted small" lang="en">During the review you can still tap other dates to raise a concern. After the host presses <span class="ui">✅ Finalize</span>, trades still go through the host. <span class="ui">Changes from the school’s roster</span> shows what each person traded; the host sends it to the school’s coordinator (copy, or Excel in the school’s layout).</p>
         </div>
       </li>
     </ol>

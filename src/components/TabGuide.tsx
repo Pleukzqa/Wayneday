@@ -11,7 +11,7 @@ type Guide = { title: string; does: string; you: string[] }
  * What each tab is for: what Wayneday does there and what the person needs to do. Two versions, starting from the
  * school's roster (only trades change it) or making a new one, each for hosts and for the people who answer.
  */
-function guideFor(tab: GuideTab, role: Role, mode: Mode, hospital: boolean): Guide {
+function guideFor(tab: GuideTab, role: Role, mode: Mode, hospital: boolean, published: boolean): Guide {
   const school = mode === 'school'
   if (role === 'host') {
     if (tab === 'setup')
@@ -47,14 +47,27 @@ function guideFor(tab: GuideTab, role: Role, mode: Mode, hospital: boolean): Gui
           t('To change someone’s answers, tick “Let me edit other people’s columns” and write why: they’re told.'),
         ],
       }
+    if (school && published)
+      return {
+        title: t('Roster: published — trades keep going'),
+        does: t('Everyone sees the published roster. Shifts still change, but only by trades: Wayneday suggests them, and anyone can find a trade for one of their shifts and propose it. Each trade you approve changes the published roster too.'),
+        you: [
+          t('In “Suggested trades”, approve the ones everyone in them agreed to, or decline one that doesn’t work.'),
+          t('When people change their answers, press “Make the roster” again and send the new trades.'),
+          t('“Find a trade for a shift” finds trades for anyone’s shift (pick “Whose shift”).'),
+          t('Answer concerns during the review, then press “✅ Finalize”. Trades still go through you after that.'),
+          t('Send the changes to the school: “Copy for the coordinator”, or the Excel in the school’s layout.'),
+        ],
+      }
     return school
       ? {
           title: t('Roster: the fewest trades'),
           does: t('Wayneday finds the fewest trades that meet everyone’s trade-outs, trade-ins, keeps and grouped or spread-out shifts. Everyone answers on the school’s roster with approved trades made: nothing needs publishing.'),
           you: [
             t('Press “Make the roster” and look at the roster it makes: “Changes from the school’s roster” shows how each person trades.'),
-            t('Send the trades to the people in them; approve the ones everyone agreed to.'),
+            t('Send the trades to the people in them. Each person agrees or says no; approve the ones everyone agreed to.'),
             t('“Find a trade for a shift” finds trades for one person’s shift.'),
+            t('Publish the roster when you want everyone to see it as a table; trades keep working after that.'),
             t('Export: “Copy for the coordinator” lists every change.'),
           ],
         }
@@ -96,6 +109,18 @@ function guideFor(tab: GuideTab, role: Role, mode: Mode, hospital: boolean): Gui
             t('Press “I’m ready!” at the bottom.'),
           ],
         }
+  if (school && published)
+    return {
+      title: t('Roster: published — how to trade'),
+      does: t('The roster is out. Your shifts can still change, but only by a trade that everyone in it agrees to and a host approves.'),
+      you: [
+        t('To trade a shift, tap it in the roster (or pick it in “Find a trade for a shift”). Wayneday lists who to swap with, best fit first, and why.'),
+        t('Want a particular shift? Pick it under “Instead”: Wayneday says whether the people on it would mind, and finds a three-way trade if they would.'),
+        t('Press “Propose in Wayneday”: the others see it under “Trades suggested for you” and agree or say no. Or copy it and arrange it in person.'),
+        t('Once everyone agrees, a host approves it and the roster changes for everyone. A trade that no longer fits (one of its shifts moved) closes.'),
+        t('Tap any other date to raise a concern during the review. When it’s final, add your shifts to your calendar.'),
+      ],
+    }
   return school
     ? {
         title: t('Roster: your shifts and trades'),
@@ -103,7 +128,7 @@ function guideFor(tab: GuideTab, role: Role, mode: Mode, hospital: boolean): Gui
         you: [
           t('When a trade is suggested for you, press Agree or No thanks. It happens once everyone in it agrees and a host approves.'),
           t('Want to trade a shift? In “Find a trade for a shift”, pick it: Wayneday suggests who to trade with. Propose it in Wayneday or arrange it in person.'),
-          t('When it’s final, add your shifts to your calendar.'),
+          t('When the host publishes the roster, it shows here as a table; trading works the same way.'),
         ],
       }
     : {
@@ -117,7 +142,9 @@ function guideFor(tab: GuideTab, role: Role, mode: Mode, hospital: boolean): Gui
       }
 }
 
-const keyOf = (tab: GuideTab, role: Role, mode: Mode) => `wayneday:guide:${mode}:${role}:${tab}`
+/** Remembered per tab, role and kind of roster; school-roster cards were rewritten for trading, and differ once published. */
+const keyOf = (tab: GuideTab, role: Role, mode: Mode, published: boolean) =>
+  mode === 'school' ? `wayneday:guide:school2${published && tab === 'roster' ? '-published' : ''}:${role}:${tab}` : `wayneday:guide:${mode}:${role}:${tab}`
 function seen(key: string) {
   try {
     return localStorage.getItem(key) === '1'
@@ -141,7 +168,8 @@ export default function TabGuide({ tab, session, me }: { tab: GuideTab } & Pick<
   if (!role) return null
   // Before the roster is out, the Roster tab already says what happens next.
   if (role === 'member' && tab === 'roster' && !session.schedule && !c.baseline) return null
-  const key = keyOf(tab, role, mode)
+  const published = Boolean(session.schedule)
+  const key = keyOf(tab, role, mode, published)
   const closed = hidden[key] ?? seen(key)
   const set = (v: boolean) => {
     setHidden((h) => ({ ...h, [key]: v }))
@@ -160,7 +188,7 @@ export default function TabGuide({ tab, session, me }: { tab: GuideTab } & Pick<
         </button>
       </div>
     )
-  const g = guideFor(tab, role, mode, hospital)
+  const g = guideFor(tab, role, mode, hospital, published)
   return (
     <section className="card guide" aria-label={t('How this tab works')}>
       <div className="row between guide-head">

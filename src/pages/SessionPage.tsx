@@ -260,7 +260,22 @@ function NextSteps({ session, go }: { session: SessionProps['session']; go: (t: 
   const answering = hospital ? students : c.members
   const ready = answering.filter((m) => session.responses[m.id]?.ready).length
   const dutyDays = new Set(c.duty.map((a) => a.date)).size
-  const steps: { done: boolean; text: string; tab: Tab }[] = [
+  const trades = session.trades ?? []
+  const waiting = trades.filter((x) => x.status === 'agreed').length
+  // Starting from the school's roster: import it, everyone answers, then trades (publishing shows it as a table).
+  const school: { done: boolean; text: string; tab: Tab }[] = [
+    { done: Boolean(c.baseline), text: t('Import the school’s roster'), tab: 'setup' },
+    { done: students.length > 0 && ready === students.length, text: t('Everyone marks their shifts to keep or trade and presses “I’m ready!” ({a}/{n} ready)', { a: ready, n: students.length }), tab: 'availability' },
+    { done: trades.length > 0, text: t('Make the roster and send the trades'), tab: 'roster' },
+    {
+      done: trades.some((x) => x.status === 'done') && waiting === 0,
+      text: waiting ? t('Approve the trades everyone agreed to ({n} waiting)', { n: waiting }) : t('Approve the trades everyone agreed to'),
+      tab: 'roster',
+    },
+    { done: Boolean(session.schedule), text: t('Publish the roster for everyone to see'), tab: 'roster' },
+    { done: session.schedule?.status === 'final', text: t('Finalize, then send the changes to the school'), tab: 'roster' },
+  ]
+  const steps: { done: boolean; text: string; tab: Tab }[] = c.baseline ? school : [
     { done: c.shifts.length > 0 && c.shifts.some((s) => s.requirements.length), text: t('Set the period and shift slots'), tab: 'setup' },
     ...(hospital
       ? [
