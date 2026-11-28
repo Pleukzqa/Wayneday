@@ -124,3 +124,29 @@ test('trades to send: a chain where someone gives two shifts splits into two tra
   for (const tr of trades) for (const m of tr.moves) s.students.find((x) => x.date === m.to.date)!.memberId = m.memberId
   assert.deepEqual(s.students.map((x) => x.memberId), after.map((x) => x.memberId))
 })
+
+test('an updated version of the school’s roster, pasted in Wayneday’s format, becomes the baseline; each date’s numbers follow it', async () => {
+  const { importAiResult } = await import('./ai.ts')
+  const { setBaseline } = await import('./importRoster.ts')
+  const { studentCellIssues } = await import('./students.ts')
+  const s = school()
+  const c = s.config
+  const base = c.baseline!.students
+  // Move one person from one shift to a date/shift where nobody is (a new place that day).
+  const x = base[0]
+  const empty = c.shifts.flatMap((sh) => ['2026-12-09', '2026-12-16'].map((date) => ({ date, shiftId: sh.id }))).find((p) => !base.some((y) => y.date === p.date && y.shiftId === p.shiftId))!
+  const moved = base.map((y) => (y === x ? { ...y, date: empty.date, shiftId: empty.shiftId } : y))
+  const name = (id: string) => c.members.find((m) => m.id === id)!.name
+  const json = JSON.stringify({
+    format: 'wayneday-roster',
+    students: moved.map((y) => ({ date: y.date, shift: c.shifts.find((sh) => sh.id === y.shiftId)!.name, job: c.jobs.find((j) => j.id === y.requirementId)!.name, member: name(y.memberId) })),
+  })
+  const r = importAiResult(json, c)
+  assert.ok(r.ok)
+  if (!r.ok) return
+  const next = setBaseline(c, r.roster.students, 'updated', 2)
+  assert.equal(next.baseline!.students.length, base.length)
+  assert.equal(next.baseline!.source, 'updated')
+  assert.ok(next.overrides.some((o) => o.date === empty.date && o.shiftId === empty.shiftId && o.active), 'the new place runs that day')
+  assert.deepEqual([...studentCellIssues(next, {}, next.baseline!.students)], [], 'its own numbers: nothing broken')
+})

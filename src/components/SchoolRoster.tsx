@@ -3,10 +3,11 @@ import { useState } from 'react'
 import { examNear, shiftsOn } from '../shared/calendar.ts'
 import { changeableFrom, dateRange, shortDate } from '../shared/dates.ts'
 import { t } from '../shared/i18n.ts'
-import { configFromImport, gridFromText, importCounts, importDays, readRosterGrid, type Grid, type ImportedRoster, type ValueKind } from '../shared/importRoster.ts'
+import { configFromImport, gridFromText, importCounts, importDays, readRosterGrid, setBaseline, type Grid, type ImportedRoster, type ValueKind } from '../shared/importRoster.ts'
 import { placeKey } from '../shared/students.ts'
 import { personalOrder } from '../shared/priorities.ts'
-import { needsSchool, tradeLines, tradesBetween, type AdjustOption, type Trade } from '../shared/adjust.ts'
+import { needsSchool, rosterDiff, tradeLines, tradesBetween, type AdjustOption, type Trade } from '../shared/adjust.ts'
+import { importAiResult } from '../shared/ai.ts'
 import { api } from '../api.ts'
 import type { TradeAction } from '../shared/ops.ts'
 import type { SessionProps } from './props.ts'
@@ -153,6 +154,7 @@ export function SchoolRosterCard({ draft, edit, ro }: { draft: SessionConfig; ed
               </button>
             </div>
           )}
+          {!ro && <ReplaceBaseline draft={draft} edit={edit} />}
         </div>
       )}
       {showImport && !ro && (
@@ -799,5 +801,56 @@ export function TradesCard({ code, session, me, mutate }: SessionProps) {
       </ul>
       {error && <p className="error small">{error}</p>}
     </section>
+  )
+}
+
+/**
+ * Hosts: replace the school's roster with an updated version pasted in Wayneday's roster format (exported, or from
+ * the AI hand-off). Shows what it changes first; each date's numbers then follow it.
+ */
+function ReplaceBaseline({ draft, edit }: { draft: SessionConfig; edit: Edit }) {
+  const [text, setText] = useState('')
+  const base = draft.baseline!
+  const read = text.trim() ? importAiResult(text, draft) : null
+  const students = read?.ok ? read.roster.students : null
+  const changes = students ? tradesBetween(base.students, students) : []
+  const moved = students ? rosterDiff(base.students, students).left.length : 0
+  // Does everyone keep as many shifts as before?
+  const counts = (xs: StudentAssignment[]) => draft.members.map((m) => xs.filter((x) => x.memberId === m.id).length).join()
+  return (
+    <details className="paste">
+      <summary className="small">✏️ {t('Replace it with an updated version')}</summary>
+      <p className="muted small">{t('Paste the roster in Wayneday’s format (the JSON from an export or the AI hand-off). It becomes the school’s roster: changes are counted against it and each date’s numbers follow it.')}</p>
+      <textarea rows={5} value={text} placeholder='{ "format": "wayneday-roster", "students": [ … ] }' onChange={(e) => setText(e.target.value)} />
+      {read && !read.ok && <p className="alert warn small">{t(read.error)}</p>}
+      {students && (
+        <div className="stack-tight">
+          <p className="small">
+            {t('{n} shifts read; {moved} differ from the school’s roster now.', { n: students.length, moved })}
+            {read?.ok && read.skipped.length > 0 && ` ${t('{n} row(s) not understood: {rows}', { n: read.skipped.length, rows: read.skipped.slice(0, 5).join('; ') })}`}
+          </p>
+          {counts(students) !== counts(base.students) && <p className="alert warn small">⚠️ {t('Some people have a different number of shifts than in the school’s roster.')}</p>}
+          {changes.length > 0 && (
+            <ol className="small">
+              {tradeLines(draft, changes).map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+            </ol>
+          )}
+          <button
+            type="button"
+            className="primary"
+            disabled={!moved}
+            onClick={() => {
+              edit((c) => setBaseline(c, students, t('updated version')))
+              setText('')
+            }}
+          >
+            🏫 {t('Use as the school’s roster')}
+          </button>
+          <p className="muted small">{t('Then save Setup. If the roster is already published, publish the school’s roster again from the Roster tab so everyone sees the update.')}</p>
+        </div>
+      )}
+    </details>
   )
 }

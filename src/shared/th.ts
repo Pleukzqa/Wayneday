@@ -1145,4 +1145,12 @@ export const TH: Record<string, string> = {
   "{n} trade(s) agreed and waiting for your approval": "การแลกเวร {n} รายการตกลงแล้ว รอคุณอนุมัติ",
   "Needs or concerns the options above don’t cover. Only you and the hosts see it; the hosts see it beside your trades, and the AI hand-off includes it.": "ความต้องการหรือข้อกังวลที่ตัวเลือกด้านบนไม่ครอบคลุม เห็นได้เฉพาะคุณและผู้จัด ผู้จัดจะเห็นข้อความนี้ข้างการแลกเวรของคุณ และส่งต่อให้ AI ด้วย",
   "two shifts in one day": "สองเวรในวันเดียว",
+  "Replace it with an updated version": "แทนที่ด้วยฉบับปรับปรุง",
+  "Paste the roster in Wayneday’s format (the JSON from an export or the AI hand-off). It becomes the school’s roster: changes are counted against it and each date’s numbers follow it.": "วางตารางเวรในรูปแบบของ Wayneday (JSON จากการส่งออกหรือจากการส่งต่อให้ AI) ตารางนี้จะกลายเป็นตารางของคณะ: การเปลี่ยนจะนับเทียบกับตารางนี้ และจำนวนคนในแต่ละวันจะเป็นไปตามตารางนี้",
+  "{n} shifts read; {moved} differ from the school’s roster now.": "อ่านได้ {n} เวร; ต่างจากตารางของคณะตอนนี้ {moved} เวร",
+  "{n} row(s) not understood: {rows}": "อ่านไม่ออก {n} แถว: {rows}",
+  "Some people have a different number of shifts than in the school’s roster.": "บางคนมีจำนวนเวรไม่เท่ากับในตารางของคณะ",
+  "updated version": "ฉบับปรับปรุง",
+  "Use as the school’s roster": "ใช้เป็นตารางของคณะ",
+  "Then save Setup. If the roster is already published, publish the school’s roster again from the Roster tab so everyone sees the update.": "จากนั้นบันทึกการตั้งค่า ถ้าเผยแพร่ตารางไปแล้ว ให้เผยแพร่ตารางของคณะอีกครั้งจากแท็บตารางเวร เพื่อให้ทุกคนเห็นฉบับปรับปรุง",
 }

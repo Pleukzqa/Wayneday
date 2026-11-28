@@ -351,3 +351,34 @@ export const importDays = (imp: ImportedRoster) => {
   const ds = imp.columns.map((c) => c.date).sort()
   return ds.length ? dayDiff(ds[0], ds[ds.length - 1]) + 1 : 0
 }
+
+/**
+ * Replace the school's roster with another version of it (e.g. an updated one, pasted in Wayneday's roster format):
+ * it becomes the baseline every change is counted against, and each date's numbers follow it (a shift runs where
+ * someone is on it, with exactly as many in each place).
+ */
+export function setBaseline(config: SessionConfig, students: StudentAssignment[], source: string, now = Date.now()): SessionConfig {
+  const shifts = config.shifts.map((s) => {
+    const mostOf = (reqId: string) => {
+      const byDate = new Map<string, number>()
+      for (const x of students) if (x.shiftId === s.id && x.requirementId === reqId) byDate.set(x.date, (byDate.get(x.date) ?? 0) + 1)
+      return Math.max(0, ...byDate.values())
+    }
+    return {
+      ...s,
+      days: [...new Set([...s.days, ...students.filter((x) => x.shiftId === s.id).map((x) => weekday(x.date))])].sort(),
+      requirements: s.requirements.map((r) => {
+        const count = Math.max(1, r.count, mostOf(r.id))
+        return { ...r, count, min: Math.max(r.min ?? 0, mostOf(r.id)) }
+      }),
+    }
+  })
+  const overrides: DateOverride[] = []
+  for (let d = config.startDate; d <= config.endDate; d = addDays(d, 1)) {
+    for (const s of shifts.filter((x) => x.requirements.length)) {
+      const here = students.filter((x) => x.date === d && x.shiftId === s.id)
+      overrides.push({ date: d, shiftId: s.id, active: here.length > 0, counts: Object.fromEntries(s.requirements.map((r) => [r.id, here.filter((x) => x.requirementId === r.id).length])) })
+    }
+  }
+  return { ...config, shifts, overrides, baseline: { students: students.map((x) => ({ ...x })), source, importedAt: now } }
+}
