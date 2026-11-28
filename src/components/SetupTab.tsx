@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { api } from '../api.ts'
 import { useUnsaved } from '../unsaved.ts'
-import { addDays, dateRange } from '../shared/dates.ts'
+import { addDays, dateRange, shortDate } from '../shared/dates.ts'
 import type { Member, MemberType, PlacePeriod, Requirement, SessionConfig, ShiftSlot } from '../shared/types.ts'
 import { IS_DEMO, sessionHash } from '../routes.ts'
 import { endDays, fmtPoints, reqCount, shiftHours } from '../shared/calendar.ts'
@@ -123,10 +123,10 @@ export default function SetupTab({ code, session, me, mutate }: SessionProps) {
           <label>{t("Holidays")} <span className="muted small">{t("(count as weekend for fairness)")}</span>
             <div className="chips">
               {draft.holidays.map((h) => (
-                <span key={h} className="chip">
-                  {h}
+                <span key={h} className="chip" title={h}>
+                  {shortDate(h)}
                   {!ro && (
-                    <button type="button" className="x" onClick={() => edit((c) => ({ ...c, holidays: c.holidays.filter((x) => x !== h) }))}>
+                    <button type="button" className="x" aria-label={t('Remove {name}', { name: shortDate(h) })} onClick={() => edit((c) => ({ ...c, holidays: c.holidays.filter((x) => x !== h) }))}>
                       ×
                     </button>
                   )}

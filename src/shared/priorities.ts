@@ -4,14 +4,16 @@ import { dutyOf, fullOrder, PERSONAL_PRIORITIES, type MemberResponse, type Perso
 
 /** What a person can put in order for this roster: only the things that can differ between its arrangements. */
 export function personalCriteria(config: SessionConfig): PersonalPriority[] {
+  // Changing the school's roster only by trades: the ✕ and !!! days decide which trades are needed, and a personal
+  // order would only tip the choice between close ones. Not worth a card on the student's page; everyone counts as usual.
+  if (config.baseline) return []
   const students = config.members.filter((m) => m.type === 'student').length
   const applies: Record<PersonalPriority, boolean> = {
     days: true,
     exams: Boolean(config.exams?.length),
     spacing: true,
     pattern: true,
-    // Changing the school's roster as little as possible: variety isn't worth the extra swaps.
-    companions: students >= 3 && !config.baseline,
+    companions: students >= 3,
     // Only with residents and staff known in advance (the hospital's roster typed in).
     doctors: config.rosterMode === 'hospital' && !config.noDuty && dutyOf(config).length > 0,
   }

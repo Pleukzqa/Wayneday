@@ -22,10 +22,23 @@ test('personal order: only what applies to the roster, and the usual order chang
   c.duty = [{ date: c.startDate, shiftId: 'day', requirementId: 'resident', memberId: 'r1' }]
   assert.ok(personalCriteria(c).includes('doctors'))
   c.duty = []
-  // Starting from the school's roster: different companions isn't offered (it would only mean more swaps).
+  // Starting from the school's roster: no personal order at all, and one saved earlier changes nothing.
   c.baseline = { students: [], source: 'x', importedAt: 0 }
-  assert.deepEqual(personalCriteria(c), ['days', 'exams', 'spacing', 'pattern'])
-  assert.deepEqual(personalOrder(c, resp({ priorities: ['pattern'] })), ['pattern', 'days', 'exams', 'spacing'])
+  assert.deepEqual(personalCriteria(c), [])
+  assert.deepEqual(personalOrder(c, resp({ priorities: ['pattern'] })), [])
+  assert.ok(Object.values(personalMultipliers(c, resp({ priorities: ['pattern', 'spacing'] }))).every((x) => x === 1))
+})
+
+test('school roster: a personal order saved earlier doesn’t change the trades', () => {
+  const c = configFromImport(blank(), readRosterGrid(schoolGrid()), {}, 'school.xlsx', 1)
+  const base = c.baseline!.students
+  const [a, b] = c.members
+  const day = base.filter((x) => x.memberId === a.id)[2].date
+  const asked = { [a.id]: resp({ unavailable: [day] }) }
+  const withOrder = { [a.id]: resp({ unavailable: [day], priorities: ['spacing', 'pattern', 'exams', 'days'] }), [b.id]: resp({ priorities: ['pattern'] }) }
+  const trades = (rs: Record<string, MemberResponse>) => adjustRoster(c, rs, { students: base }, { likeForLike: false }).map((o) => JSON.stringify(o.students))
+  assert.ok(trades(asked).length > 0, 'the ✕ day needs a trade')
+  assert.deepEqual(trades(withOrder), trades(asked))
 })
 
 test('arranging from scratch: someone who wants different companions meets more of them', () => {
