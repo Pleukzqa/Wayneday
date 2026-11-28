@@ -5,8 +5,12 @@ import { buildAiPrompt } from './ai.ts'
 import { arrangeStudents, placeKey, studentCellIssues, studentOccs } from './students.ts'
 import { erWeek } from './fixtures.ts'
 
-test('exams: shifts that overlap one have no student places; resting hours before one block more', () => {
+test('exams: by default students come to a shift after the exam (it counts in full); kept empty, it has no student places', () => {
   const c = erWeek()
+  assert.equal(examClash(c, 'am', '2026-12-24'), undefined, 'they sit the exam, then come')
+  assert.equal(examNear(c, 'am', '2026-12-24')?.during, true)
+  assert.equal(shiftPoints(c, 'day', '2026-12-25'), 1 + 3, 'a shift during the all-day OSCE counts its full difficulty')
+  c.examBlocks = true
   assert.equal(examClash(c, 'am', '2026-12-24')?.id, 'e1')
   assert.equal(examClash(c, 'pm', '2026-12-24'), undefined, 'starts as the exam ends')
   assert.equal(examClash(c, 'day', '2026-12-25')?.id, 'e2')
@@ -41,6 +45,7 @@ test('exam points: the night before counts in full, further away less; the heavi
 
 test('exams: arranging never uses a clashing shift, a hand-placed one is marked, and the AI prompt names them', () => {
   const c = erWeek()
+  c.examBlocks = true
   const r = arrangeStudents(c, {}, [], 1, 4000)
   assert.ok(r.ok)
   if (!r.ok) return

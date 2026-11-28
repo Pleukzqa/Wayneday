@@ -237,8 +237,10 @@ export interface SessionConfig {
   datePoints?: Record<string, number>
   /** Exams the students sit: no shift may overlap one, and shifts just before or after one count extra points. */
   exams?: Exam[]
-  /** Hours free before an exam starts: no shift may end closer to it than this. Missing = 0 (only no overlap). */
+  /** Hours free before an exam starts: no shift may end closer to it than this. Missing = 0. */
   examRest?: number
+  /** Keep shifts that overlap an exam empty. Missing = students sit the exam and come to the shift after it. */
+  examBlocks?: boolean
   /**
    * A roster someone else made (e.g. the school's), imported as it was: Wayneday then changes it as little as
    * possible, and every change is counted against it.

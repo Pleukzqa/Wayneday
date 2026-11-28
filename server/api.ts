@@ -297,6 +297,7 @@ function cleanConfig(raw: unknown): SessionConfig {
         }
       : {}),
     ...(Number(c.examRest) > 0 ? { examRest: int(c.examRest, 0, 48, 0) } : {}),
+    ...(c.examBlocks === true ? { examBlocks: true } : {}),
     ...(c.baseline && typeof c.baseline === 'object'
       ? (() => {
           const b = c.baseline as Record<string, unknown>

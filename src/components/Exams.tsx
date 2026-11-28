@@ -23,7 +23,7 @@ export function ExamsCard({ draft, edit, ro }: { draft: SessionConfig; edit: Edi
     <section className="card">
       <h2 id="sec-exams">📝 {t('Exams')}</h2>
       <p className="muted small">
-        {t('Exams every student sits. Nobody works a shift that overlaps one, and shifts just before or after an exam count extra points, more for a harder exam. An exam may fall after the last day of the roster.')}
+        {t('Exams every student sits. A student on a shift that overlaps an exam sits the exam and comes to the shift after it; shifts just before, during or after an exam count extra points, more for a harder exam. An exam may fall after the last day of the roster.')}
       </p>
       {exams.length > 0 && (
         <table className="mini exams">
@@ -106,7 +106,11 @@ export function ExamsCard({ draft, edit, ro }: { draft: SessionConfig; edit: Edi
                 edit((c) => ({ ...c, examRest: n || undefined }))
               }}
             />{' '}
-            {t('hours before an exam starts')} <span className="muted small">{t('(0 = only no overlap; 10 rules out a 16–24 shift before an 08:00 exam)')}</span>
+            {t('hours before an exam starts')} <span className="muted small">{t('(0 = no limit; 10 rules out a 16–24 shift before an 08:00 exam)')}</span>
+          </label>
+          <label className="check">
+            <input type="checkbox" disabled={ro} checked={Boolean(draft.examBlocks)} onChange={(x) => edit((c) => ({ ...c, examBlocks: x.target.checked || undefined }))} />
+            {t('Keep shifts during an exam empty')} <span className="muted small">{t('(off: students come to the shift after the exam)')}</span>
           </label>
           {!pointsOn && (
             <p className="alert small">
@@ -136,7 +140,7 @@ export function ExamsCard({ draft, edit, ro }: { draft: SessionConfig; edit: Edi
                         ? t('+{pts} pt ({exam}, {when})', {
                             pts: fmtPoints(x.near.exam.weight * x.near.share),
                             exam: x.near.exam.name,
-                            when: x.near.after ? t('after it') : t('before it'),
+                            when: x.near.during ? t('during it — they come after') : x.near.after ? t('after it') : t('before it'),
                           })
                         : x.near && t('near {exam}', { exam: x.near.exam.name })}
                   </li>

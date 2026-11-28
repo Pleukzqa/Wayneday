@@ -1050,6 +1050,9 @@ function pickPresentersOnce(
 /** Hard-rule checks for students in an edited roster. */
 export function validateStudents(config: SessionConfig, responses: Record<string, MemberResponse>, students: StudentAssignment[]): string[] {
   const out: string[] = []
+  // A premade roster sets its own numbers and places; people's marks against it are requests for trades, not
+  // broken rules (they're listed with the alerts as wishes).
+  if (config.baseline) return out
   const occs = studentOccs(config, [])
   const job = (id?: string) => config.jobs.find((j) => j.id === id)?.name ?? ''
   for (const o of occs) {
@@ -1379,7 +1382,8 @@ export function studentCellIssues(
   const out = new Map<string, string[]>()
   const add = (key: string, msg: string) => out.set(key, [...(out.get(key) ?? []), msg])
   const occs = studentOccs(config, [])
-  for (const o of occs) {
+  // A premade roster sets its own numbers: trades never change them.
+  for (const o of config.baseline ? [] : occs) {
     const here = students.filter((s) => s.date === o.date && s.shiftId === o.shiftId && (s.requirementId ?? '') === (o.requirementId ?? ''))
     if (here.length > o.cap) add(placeKey(o), t('{n} students here, the limit is {cap}.', { n: here.length, cap: o.cap }))
     if (here.length < o.min) add(placeKey(o), t('Needs at least {min} student(s), has {n}.', { min: o.min, n: here.length }))
@@ -1393,7 +1397,9 @@ export function studentCellIssues(
       const o = occs.find((x) => x.date === s.date && x.shiftId === s.shiftId && (x.requirementId ?? '') === (s.requirementId ?? ''))
       const exam = examClash(config, s.shiftId, s.date)
       if (exam) add(placeKey(s), t('{name} has the exam “{exam}” then.', { name: m.name, exam: exam.name }))
-      else if (!o) add(placeKey(s), t('{name}: there’s no student place here.', { name: m.name }))
+      else if (!o) {
+        if (!config.baseline) add(placeKey(s), t('{name}: there’s no student place here.', { name: m.name }))
+      }
       else if (busyDuring(m, o.date, o.startMin - o.day * 1440, o.endMin - o.day * 1440)) {
         add(placeKey(s), t('{name} has {what} then.', { name: m.name, what: busyDuring(m, o.date, o.startMin - o.day * 1440, o.endMin - o.day * 1440)!.label }))
       } else if (!canDo(m, o)) {
@@ -2196,14 +2202,15 @@ export function rosterAlerts(
   }
 
   // Shifts.
+  // With a premade roster these are what people asked for against it: requests for trades, not broken rules.
   for (const [key, issues] of studentCellIssues(config, responses, roster.students)) {
     const [date, shiftId] = key.split('|')
-    for (const x of issues) out.push({ level: 'rule', kind: 'hard', text: `${day(date)} ${shiftName(shiftId)}: ${x}` })
+    for (const x of issues) out.push({ level: config.baseline ? 'wish' : 'rule', kind: config.baseline ? 'request' : 'hard', text: `${day(date)} ${shiftName(shiftId)}: ${x}` })
   }
   const report = studentRuleReport(config, responses, roster)
   for (const u of report.unmet) {
     for (const d of u.days) {
-      out.push({ level: d.level >= 2 ? 'rule' : 'wish', kind: `avoid${d.level}`, text: t('{name} is on {date}, which they asked to avoid ({level}).', { name: name(u.memberId), date: day(d.date), level: '!'.repeat(d.level) }) })
+      out.push({ level: d.level >= 2 && !config.baseline ? 'rule' : 'wish', kind: `avoid${d.level}`, text: t('{name} is on {date}, which they asked to avoid ({level}).', { name: name(u.memberId), date: day(d.date), level: '!'.repeat(d.level) }) })
     }
   }
   if (!report.pointsOk) out.push({ level: 'rule', kind: 'points', text: report.summary.find((x) => x.startsWith('⚠️'))?.replace('⚠️ ', '') ?? t('Points are further apart than your limit.') })

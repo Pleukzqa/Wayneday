@@ -150,3 +150,18 @@ test('an updated version of the school’s roster, pasted in Wayneday’s format
   assert.ok(next.overrides.some((o) => o.date === empty.date && o.shiftId === empty.shiftId && o.active), 'the new place runs that day')
   assert.deepEqual([...studentCellIssues(next, {}, next.baseline!.students)], [], 'its own numbers: nothing broken')
 })
+
+test('a premade roster sets its own numbers: no count is a broken rule, and people’s marks against it are requests', async () => {
+  const { validateStudents, rosterAlerts } = await import('./students.ts')
+  const s = school()
+  const c = s.config
+  // The published roster has one more on a shift than Setup says (e.g. an updated version from the school).
+  const st = s.schedule!.students
+  const extra = { ...st[0], memberId: st.find((x) => x.memberId !== st[0].memberId && x.date !== st[0].date)!.memberId }
+  const roster = [...st, extra]
+  const responses = { [st[0].memberId]: setMark(resp({}), st[0].date, st[0].shiftId, 4) }
+  assert.deepEqual(validateStudents(c, responses, roster), [])
+  const alerts = rosterAlerts(c, responses, { assignments: [], students: roster, presenters: [] })
+  assert.ok(!alerts.some((a) => a.level === 'rule'), alerts.filter((a) => a.level === 'rule').map((a) => a.text).join('; '))
+  assert.ok(alerts.some((a) => a.kind === 'request'), 'the ✕ shows as a request')
+})

@@ -50,6 +50,8 @@ test('an imported roster becomes the setup and the baseline: exact numbers per d
   assert.equal(studentResponse(c, {}, c.members[0].id).minInterval <= 2, true)
   // Exams: the shift during one has to go back to the school.
   c.exams = [{ id: 'e', name: 'MCQ', date: '2026-12-10', start: '08:00', end: '12:00', weight: 2 }]
+  assert.equal(needsSchool(c, c.baseline!.students).length, 0, 'by default they sit the exam and come after')
+  c.examBlocks = true
   const school = needsSchool(c, c.baseline!.students)
   assert.equal(school.length, 1)
   assert.equal(school[0].names.length, 2)

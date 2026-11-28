@@ -168,9 +168,9 @@ export function buildAiPrompt(config: SessionConfig, responses: Record<string, M
                 }. Keep every student's total points as equal as possible (after keeping their number of shifts equal)${st.points.presentations ? ", counting each student's presentation points too (whoever presents less should get heavier shifts)" : ''}.`
               : '',
             config.exams?.length
-              ? `Every student sits these exams: ${config.exams.map((e) => `"${e.name}" ${e.date} ${e.start}–${e.end} (difficulty ${e.weight})`).join(', ')}. No student may work a shift that overlaps an exam${
-                  config.examRest ? ` or ends less than ${config.examRest} hours before one starts` : ''
-                }; those shifts have no student places.${
+              ? `Every student sits these exams: ${config.exams.map((e) => `"${e.name}" ${e.date} ${e.start}–${e.end} (difficulty ${e.weight})`).join(', ')}. ${
+                  config.examBlocks ? 'No student may work a shift that overlaps an exam' : 'A student on a shift that overlaps an exam sits the exam and comes to the shift after it'
+                }${config.examRest ? `; no shift may end less than ${config.examRest} hours before an exam starts (those shifts have no student places)` : ''}.${
                   st.points?.on
                     ? ` A shift close to an exam earns extra points: the exam's difficulty × ${EXAM_BEFORE.map(([h, s]) => `${s} if it ends within ${h} h before the exam`).join(', ')}, or × ${EXAM_AFTER[1]} if it starts within ${EXAM_AFTER[0]} h after the exam ends (the heaviest exam counts, they don't add up).`
                     : ''

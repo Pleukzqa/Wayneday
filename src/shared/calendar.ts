@@ -156,6 +156,10 @@ function shiftAt(ref: string, shift: ShiftSlot, date: string) {
 }
 
 /** The exam a shift on a date can't be worked for: it overlaps the exam, or ends less than `examRest` hours before it. */
+/**
+ * The exam a shift on a date can't be worked for: one it overlaps, when the host keeps shifts during exams empty
+ * (otherwise students sit the exam and come to the shift after), or one it ends less than `examRest` hours before.
+ */
 export function examClash(config: SessionConfig, shiftId: string, date: string): Exam | undefined {
   const shift = config.shifts.find((s) => s.id === shiftId)
   if (!shift || !config.exams?.length) return undefined
@@ -163,23 +167,29 @@ export function examClash(config: SessionConfig, shiftId: string, date: string):
   const rest = (config.examRest ?? 0) * 60
   return config.exams.find((e) => {
     const ex = examSpan(date, e)
-    return (sh.start < ex.end && ex.start < sh.end) || (sh.end <= ex.start && ex.start - sh.end < rest)
+    return (config.examBlocks && sh.start < ex.end && ex.start < sh.end) || (sh.end <= ex.start && ex.start - sh.end < rest)
   })
 }
 
-/** The exam that makes a shift heaviest and the share of its weight the shift earns (none when no exam is near). */
-export function examNear(config: SessionConfig, shiftId: string, date: string): { exam: Exam; share: number; after: boolean } | undefined {
+/**
+ * The exam that makes a shift heaviest and the share of its weight the shift earns (none when no exam is near). A
+ * shift that overlaps an exam (they come after it) counts in full.
+ */
+export function examNear(config: SessionConfig, shiftId: string, date: string): { exam: Exam; share: number; after: boolean; during?: boolean } | undefined {
   const shift = config.shifts.find((s) => s.id === shiftId)
   if (!shift || !config.exams?.length) return undefined
   const sh = shiftAt(date, shift, date)
-  let best: { exam: Exam; share: number; after: boolean } | undefined
+  let best: { exam: Exam; share: number; after: boolean; during?: boolean } | undefined
   for (const e of config.exams) {
     const ex = examSpan(date, e)
     let share = 0
     let after = false
+    let during = false
     if (sh.end <= ex.start) share = EXAM_BEFORE.find(([h]) => ex.start - sh.end <= h * 60)?.[1] ?? 0
-    else if (sh.start >= ex.end && sh.start - ex.end < EXAM_AFTER[0] * 60) [share, after] = [EXAM_AFTER[1], true]
-    if (share > 0 && (!best || share * e.weight > best.share * best.exam.weight)) best = { exam: e, share, after }
+    else if (sh.start >= ex.end) {
+      if (sh.start - ex.end < EXAM_AFTER[0] * 60) [share, after] = [EXAM_AFTER[1], true]
+    } else [share, during] = [1, true]
+    if (share > 0 && (!best || share * e.weight > best.share * best.exam.weight)) best = { exam: e, share, after, ...(during ? { during } : {}) }
   }
   return best
 }
