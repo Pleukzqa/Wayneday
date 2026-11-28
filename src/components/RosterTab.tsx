@@ -5,6 +5,7 @@ import { googleClientId, preloadGoogle } from '../google.ts'
 import { t } from '../shared/i18n.ts'
 import { exportCsv, exportPng, exportToDrive, exportXlsx, personTable } from '../export.ts'
 import { SchoolChanges, SchoolOptions, StudentNotes, SuggestTrades, TradesCard } from './SchoolRoster.tsx'
+import { rosterDiff } from '../shared/adjust.ts'
 import { findArrangements, rearrangeStudents, repairInBackground, type RepairResult } from '../runSolver.ts'
 import { buildAiPrompt, importAiResult } from '../shared/ai.ts'
 import { addDays, changeableFrom, shortDate } from '../shared/dates.ts'
@@ -199,9 +200,25 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
   const dutyKey = (xs: { date: string; shiftId: string; requirementId: string; memberId: string }[]) =>
     xs.map((a) => `${a.date}|${a.shiftId}|${a.requirementId}|${a.memberId}`).sort().join(',')
   const dutyChanged = hospital && schedule !== null && dutyKey(schedule.assignments) !== dutyKey(dutyOf(config))
-  // The school's roster was replaced in Setup after publishing, and the published roster is still different.
-  const studentKey = (xs: StudentAssignment[]) => xs.map((a) => `${a.date}|${a.shiftId}|${a.requirementId ?? ''}|${a.memberId}`).sort().join(',')
-  const schoolUpdated = Boolean(config.baseline && schedule && config.baseline.importedAt > schedule.generatedAt && studentKey(schedule.students) !== studentKey(config.baseline.students))
+  // The published roster isn't the school's roster in Setup (e.g. it was replaced after publishing), and no trade
+  // explains it: offer to publish the school's. Hosts can keep it as it is (remembered on this device).
+  const differFromSchool = config.baseline && schedule ? rosterDiff(config.baseline.students, schedule.students).left.length : 0
+  const keepKey = `wayneday:keep-published:${code}:${config.baseline?.importedAt ?? 0}:${schedule?.generatedAt ?? 0}`
+  const [keepTick, setKeepTick] = useState(0)
+  const keptPublished = useMemo(() => {
+    try {
+      return keepTick >= 0 && localStorage.getItem(keepKey) === '1'
+    } catch {
+      return false
+    }
+  }, [keepKey, keepTick])
+  const schoolUpdated = Boolean(
+    config.baseline &&
+      schedule &&
+      differFromSchool > 0 &&
+      !keptPublished &&
+      (config.baseline.importedAt > schedule.generatedAt || !(session.trades ?? []).some((x) => x.status === 'done')),
+  )
 
   async function find() {
     setRunning('find')
@@ -671,14 +688,31 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
           )}</span>
         </div>
       )}
-      {me.isHost && schoolUpdated && !preview && (
+      {me.isHost && schoolUpdated && (
         <div className="alert warn">
-          {t('The school’s roster in Setup was updated after this roster was published; everyone still sees the earlier version.')}{' '}
+          {t('The published roster differs from the school’s roster in Setup in {n} shift(s); everyone sees the published one.', { n: differFromSchool })}{' '}
           <button
             className="primary"
-            onClick={() => void publish({ assignments: schedule!.assignments, students: config.baseline!.students.map((x) => ({ ...x })), presenters: [] }, 'manual', schedule!.status, true)}
+            onClick={() => {
+              setPreview(null)
+              setEdit(null)
+              void publish({ assignments: schedule!.assignments, students: config.baseline!.students.map((x) => ({ ...x })), presenters: [] }, 'manual', schedule!.status, true)
+            }}
           >
             {t('Publish the updated school’s roster')}
+          </button>{' '}
+          <button
+            className="link"
+            onClick={() => {
+              try {
+                localStorage.setItem(keepKey, '1')
+              } catch {
+                // this tab only
+              }
+              setKeepTick((n) => n + 1)
+            }}
+          >
+            {t('Keep the published one')}
           </button>{' '}
           <span className="small">{t('(replaces the published roster, including trades already made on it)')}</span>
         </div>
