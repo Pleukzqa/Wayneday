@@ -9,7 +9,7 @@ import { personalOrder } from '../shared/priorities.ts'
 import { needsSchool, rosterDiff, tradeLines, tradesBetween, type AdjustOption, type Trade } from '../shared/adjust.ts'
 import { importAiResult } from '../shared/ai.ts'
 import { api } from '../api.ts'
-import type { TradeAction } from '../shared/ops.ts'
+import { workingStudents, type TradeAction } from '../shared/ops.ts'
 import type { SessionProps } from './props.ts'
 import { adjustInBackground } from '../runSolver.ts'
 import { exportSchoolXlsx } from '../export.ts'
@@ -611,14 +611,15 @@ export function SuggestTrades({ code, session, mutate }: Pick<SessionProps, 'cod
   const [picked, setPicked] = useState(0)
   const [busy, setBusy] = useState<'find' | 'send' | null>(null)
   const [error, setError] = useState<string | null>(null)
-  if (!config.baseline || !schedule) return null
-  const start = withAgreed(schedule.students, session.trades ?? [])
+  if (!config.baseline) return null
+  // Trades are found on the roster everyone answers on: the school's with approved (and agreed) trades made.
+  const start = withAgreed(workingStudents(session), session.trades ?? [])
   const open = (session.trades ?? []).filter((x) => x.status === 'suggested').length
   return (
     <div className="stack-tight suggest-trades">
       <h3>💡 {t('Suggest trades to everyone')}</h3>
       <p className="muted small">
-        {t('Wayneday reads everyone’s keeps, trade-outs, trade-ins and cramming, and finds trades that suit them with as few changes to the school’s roster as possible. Each person then sees their trades and agrees or says no; you approve the agreed ones and the roster updates.')}
+        {t('Wayneday reads everyone’s keeps, trade-outs, trade-ins and cramming, and finds trades that suit them with as few changes to the school’s roster as possible. Each person then sees their trades and agrees or says no; you approve the agreed ones. Nothing needs to be published: everyone answers on the school’s roster with the approved trades made.')}
       </p>
       <div className="row wrap">
         <button
@@ -629,7 +630,7 @@ export function SuggestTrades({ code, session, mutate }: Pick<SessionProps, 'cod
             setBusy('find')
             setError(null)
             try {
-              const found = await adjustInBackground(config, session.responses, start, schedule.pinned, changeableFrom())
+              const found = await adjustInBackground(config, session.responses, start, schedule?.pinned, changeableFrom())
               // Net trades from the roster as it stands: each person gives and takes once per chain.
               setOptions(found.map((o) => ({ label: o.label, trades: tradesBetween(start, o.students), left: o.left })))
               setPicked(Math.max(0, found.length - 1))
@@ -711,7 +712,7 @@ export function TradesCard({ code, session, me, mutate }: SessionProps) {
     if (lvl) out.push(lvl === CANT ? t('frees a ✕ shift') : t('frees a {mark} shift', { mark: '!'.repeat(lvl) }))
     if ((r.wants ?? []).some((w) => w.date === m.to.date && w.shiftId === m.to.shiftId)) out.push(t('a shift they wanted'))
     // Asked to cram: the shift taken sits next to another of theirs that day.
-    const theirs = (session.schedule?.students ?? []).filter((x) => x.memberId === m.memberId && placeKey(x) !== placeKey(m.from))
+    const theirs = workingStudents(session).filter((x) => x.memberId === m.memberId && placeKey(x) !== placeKey(m.from))
     if (r.preference === 'dense' && r.minInterval === 0 && theirs.some((x) => x.date === m.to.date)) out.push(t('two shifts in one day'))
     return out.join(', ')
   }

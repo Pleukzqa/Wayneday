@@ -30,7 +30,7 @@ import {
   type StudentOption,
 } from '../shared/students.ts'
 import { dutyOf, isOneDay, personHue, STUDENT_SLOT, type Concern, type MemberResponse, type Roster, type SavedArrangement, type Schedule, type SessionConfig, type StudentAssignment } from '../shared/types.ts'
-import { MOST_SAVED } from '../shared/ops.ts'
+import { MOST_SAVED, workingStudents } from '../shared/ops.ts'
 import CalendarExport from './CalendarExport.tsx'
 import ConfirmButton from './ConfirmButton.tsx'
 import FeedbackCard from './Feedback.tsx'
@@ -202,7 +202,8 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
   const dutyChanged = hospital && schedule !== null && dutyKey(schedule.assignments) !== dutyKey(dutyOf(config))
   // The published roster isn't the school's roster in Setup (e.g. it was replaced after publishing), and no trade
   // explains it: offer to publish the school's. Hosts can keep it as it is (remembered on this device).
-  const differFromSchool = config.baseline && schedule ? rosterDiff(config.baseline.students, schedule.students).left.length : 0
+  // With a premade roster everyone answers on the school's roster with approved trades made (nothing needs publishing).
+  const differFromSchool = config.baseline && schedule ? rosterDiff(workingStudents(session), schedule.students).left.length : 0
   const keepKey = `wayneday:keep-published:${code}:${config.baseline?.importedAt ?? 0}:${schedule?.generatedAt ?? 0}`
   const [keepTick, setKeepTick] = useState(0)
   const keptPublished = useMemo(() => {
@@ -217,7 +218,7 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
       schedule &&
       differFromSchool > 0 &&
       !keptPublished &&
-      (config.baseline.importedAt > schedule.generatedAt || !(session.trades ?? []).some((x) => x.status === 'done')),
+      config.baseline.importedAt > schedule.generatedAt,
   )
 
   async function find() {
@@ -426,7 +427,7 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
               </button>
             )}
           </div>
-          {config.baseline && schedule && !preview && <SuggestTrades {...{ code, session, mutate }} />}
+          {config.baseline && !preview && <SuggestTrades {...{ code, session, mutate }} />}
           {config.baseline && (
             <SchoolOptions
               config={config}
@@ -690,16 +691,16 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
       )}
       {me.isHost && schoolUpdated && (
         <div className="alert warn">
-          {t('The published roster differs from the school’s roster in Setup in {n} shift(s); everyone sees the published one.', { n: differFromSchool })}{' '}
+          {t('The published roster differs in {n} shift(s) from the one everyone answers on (the school’s roster in Setup, with approved trades). You don’t have to publish: answers and trades go by the school’s roster.', { n: differFromSchool })}{' '}
           <button
             className="primary"
             onClick={() => {
               setPreview(null)
               setEdit(null)
-              void publish({ assignments: schedule!.assignments, students: config.baseline!.students.map((x) => ({ ...x })), presenters: [] }, 'manual', schedule!.status, true)
+              void publish({ assignments: schedule!.assignments, students: workingStudents(session), presenters: [] }, 'manual', schedule!.status, true)
             }}
           >
-            {t('Publish the updated school’s roster')}
+            {t('Publish it')}
           </button>{' '}
           <button
             className="link"
@@ -714,10 +715,9 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
           >
             {t('Keep the published one')}
           </button>{' '}
-          <span className="small">{t('(replaces the published roster, including trades already made on it)')}</span>
         </div>
       )}
-      {config.baseline && schedule && !preview && <TradesCard {...{ code, session, me, mutate }} />}
+      {config.baseline && <TradesCard {...{ code, session, me, mutate }} />}
       {config.baseline && shown && <SchoolChanges config={config} students={shown.students} />}
       {me.isHost && <StudentNotes config={config} responses={responses} />}
       {me.isHost && shown && hasStudents && <RosterAlerts config={config} responses={responses} roster={shown} label={preview || edit ? t('the roster on screen') : t('the published roster')} />}

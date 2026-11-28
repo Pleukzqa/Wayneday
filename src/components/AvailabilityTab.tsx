@@ -9,6 +9,7 @@ import { CANT, DEFAULT_RESPONSE, marksOn, missingReasons, setMark, type MarkLeve
 import type { SessionProps } from './props.ts'
 import Expandable from './Expandable.tsx'
 import { MyPriorities, MySchoolShifts } from './SchoolRoster.tsx'
+import { workingStudents } from '../shared/ops.ts'
 
 // 'mark' = can't work / would rather not, at the chosen level (0 = can't at all).
 type Tool = 'mark' | 'lock' | 'clear'
@@ -510,7 +511,7 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
         </section>
       )}
       {mine && me.memberId && config.baseline && (
-        <MySchoolShifts config={config} memberId={me.memberId} current={session.schedule?.students ?? config.baseline.students} r={mine} editable={canEdit(me.memberId)} set={setPref} />
+        <MySchoolShifts config={config} memberId={me.memberId} current={workingStudents(session)} r={mine} editable={canEdit(me.memberId)} set={setPref} />
       )}
       {mine && me.memberId && myType === 'student' && <MyPriorities config={config} r={mine} editable={canEdit(me.memberId)} set={setPref} />}
       {mine && me.memberId && (

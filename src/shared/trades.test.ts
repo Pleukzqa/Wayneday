@@ -165,3 +165,34 @@ test('a premade roster sets its own numbers: no count is a broken rule, and peop
   assert.ok(!alerts.some((a) => a.level === 'rule'), alerts.filter((a) => a.level === 'rule').map((a) => a.text).join('; '))
   assert.ok(alerts.some((a) => a.kind === 'request'), 'the ✕ shows as a request')
 })
+
+test('everyone answers and trades on the school’s roster in Setup (with approved trades), whatever is published', async () => {
+  const { workingStudents } = await import('./ops.ts')
+  const s = school()
+  const base = s.config.baseline!.students
+  // An older version is published; the school's roster in Setup is the one that counts.
+  const [p, q] = [base[0], base.find((x) => x.memberId !== base[0].memberId && x.date !== base[0].date && x.shiftId === base[0].shiftId)!]
+  s.schedule!.students = base.map((x) => (x === p ? { ...x, memberId: q.memberId } : x === q ? { ...x, memberId: p.memberId } : x))
+  assert.deepEqual(workingStudents(s), base)
+  // A trade between two others, made on the school's roster: it's on the published one too when it fits there.
+  const a = base.find((x) => x.memberId !== p.memberId && x.memberId !== q.memberId)!
+  const b = base.find((x) => ![p.memberId, q.memberId, a.memberId].includes(x.memberId) && x.date !== a.date)!
+  const [tr] = suggestTrades(s, host, [swap(a, b)])
+  actOnTrade(s, as(a.memberId), tr.id, 'agree')
+  actOnTrade(s, as(b.memberId), tr.id, 'agree')
+  actOnTrade(s, host, tr.id, 'approve')
+  const now = workingStudents(s)
+  assert.ok(now.some((x) => x.memberId === a.memberId && x.date === b.date && x.shiftId === b.shiftId))
+  assert.ok(s.schedule!.students.some((x) => x.memberId === a.memberId && x.date === b.date && x.shiftId === b.shiftId))
+  // A trade on a shift that only the school's roster has works without publishing anything.
+  s.schedule = null
+  const c = now.find((x) => x.memberId === p.memberId)!
+  const d = now.find((x) => ![p.memberId, a.memberId, b.memberId].includes(x.memberId) && x.date !== c.date)!
+  const [tr2] = suggestTrades(s, host, [swap(c, d)])
+  actOnTrade(s, as(c.memberId), tr2.id, 'agree')
+  actOnTrade(s, as(d.memberId), tr2.id, 'agree')
+  actOnTrade(s, host, tr2.id, 'approve')
+  assert.equal(tr2.status, 'done')
+  assert.ok(workingStudents(s).some((x) => x.memberId === p.memberId && x.date === d.date && x.shiftId === d.shiftId))
+  assert.equal(s.schedule, null, 'nothing was published')
+})
