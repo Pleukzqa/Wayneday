@@ -476,7 +476,7 @@ export default function SetupTab({ code, session, me, mutate }: SessionProps) {
                         requirements: [...x.requirements, { id: uid(), jobId: draft.jobs[0]?.id ?? '', memberType: 'staff', count: 1 }],
                       }))
                     }
-                  >{t("➕ Position")}</button>
+                  >{t("➕ Place")}</button>
                 )}
               </div>
             ))}

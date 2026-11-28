@@ -3,7 +3,7 @@ import { api } from '../api.ts'
 import { useUnsaved } from '../unsaved.ts'
 import { shiftRuns, shiftsForType, shiftsOn } from '../shared/calendar.ts'
 import { t, typeName } from '../shared/i18n.ts'
-import { dateRange, shortDate, weekday } from '../shared/dates.ts'
+import { dateRange, ordinal, shortDate, weekday, whenText } from '../shared/dates.ts'
 import { responseFor } from '../shared/solver.ts'
 import { CANT, DEFAULT_RESPONSE, marksOn, missingReasons, setMark, type MarkLevel as Mark, type AnswerChange, type AvoidLevel, type HostNote, type MemberResponse } from '../shared/types.ts'
 import type { SessionProps } from './props.ts'
@@ -206,7 +206,7 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
     const status = statusOf(id)
     const title =
       status === 'ready'
-        ? t('Ready since {time}', { time: new Date(respOf(id).ready!).toLocaleString() })
+        ? t('Ready since {time}', { time: whenText(respOf(id).ready!) })
         : status === 'filling'
           ? t('Logged in, not ready yet')
           : t('Hasn’t logged in yet')
@@ -224,7 +224,7 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
       ? t('Two shifts on the same day are OK, back to back (e.g. 08–16 then 16–24).')
       : n === 1
         ? t('Consecutive days are OK.')
-        : t('e.g. a shift on the 1st means the next is on the {d}th at the earliest.', { d: n + 1 })
+        : t('e.g. a shift on the 1st means the next is on the {d} at the earliest.', { d: ordinal(n + 1) })
   // A short label for a shift in a cell: its name when short, else its start time (e.g. 16:00).
   const shiftShort = (id: string) => {
     const s = config.shifts.find((x) => x.id === id)
@@ -286,7 +286,7 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
     <div className="stack">
       {hostChange && (
         <div className="alert warn" role="status">
-          <strong>{t("The host changed your answers")}</strong> ({new Date(hostChange.at).toLocaleString()}): {hostChange.summary}.
+          <strong>{t("The host changed your answers")}</strong> ({whenText(hostChange.at)}): {hostChange.summary}.
           <div className="row wrap">
             <button
               onClick={() => {
@@ -529,7 +529,7 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
               <h2>✅ {t('You’re ready!')}</h2>
               <p className="muted small">
                 {t('The host can see you’ve finished ({time}). You can still change your answers until the roster is made.', {
-                  time: new Date(mine.ready).toLocaleString(),
+                  time: whenText(mine.ready),
                 })}
               </p>
               <button type="button" className="link" disabled={!canEdit(me.memberId)} onClick={() => setPref((r) => ({ ...r, ready: undefined }))}>
@@ -551,7 +551,18 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
               {missingReasons(mine).length > 0 && (
                 <p className="small warn-text">
                   {t('First write why for {n} day(s) in “Why these days?” above.', { n: missingReasons(mine).length })}{' '}
-                  <a href="#reasons">{t('Go there')}</a>
+                  {/* Not an href: the hash holds the session code, so "#reasons" would leave the session. */}
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => {
+                      const box = document.getElementById('reasons')
+                      box?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                      box?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true })
+                    }}
+                  >
+                    {t('Go there')}
+                  </button>
                 </p>
               )}
             </>
@@ -639,7 +650,7 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
                             <span className="warn-text"> ⚠️ {t('{n} without a reason', { n: missingReasons(r).length })}</span>
                           )}
                         </td>
-                        <td className="muted small nowrap">{r.updatedAt ? new Date(r.updatedAt).toLocaleString() : t("now")}</td>
+                        <td className="muted small nowrap">{r.updatedAt ? whenText(r.updatedAt) : t("now")}</td>
                       </>
                     ) : (
                       <td colSpan={8} className="muted small">{t("No answer yet — defaults: spread out,")} {r.minInterval}{t("-day interval")}</td>
@@ -745,7 +756,7 @@ function HostNotes({ name, notes, send, remove }: { name: string; notes: HostNot
         <div key={n.id} className="host-note small">
           <span className="note-text">{n.text}</span>{' '}
           <span className="muted">
-            · {new Date(n.at).toLocaleString()} · {n.readAt ? t('✓ seen') : t('not seen yet')}
+            · {whenText(n.at)} · {n.readAt ? t('✓ seen') : t('not seen yet')}
           </span>{' '}
           <button type="button" className="x" aria-label={t('Delete')} onClick={() => remove(n.id)}>
             ×
@@ -795,7 +806,7 @@ function ChangeLog({
       <ul>
         {[...changes].reverse().slice(0, 30).map((c) => (
           <li key={c.id} className="small">
-            <span className="muted">{new Date(c.at).toLocaleString()}</span> · {nameOf(c.memberId)}: {c.summary}
+            <span className="muted">{whenText(c.at)}</span> · {nameOf(c.memberId)}: {c.summary}
             {c.reason && <span className="muted"> — “{c.reason}”</span>}{' '}
             {canRevert && (
               <button className="link" onClick={() => revert(c)}>{t("revert")}</button>

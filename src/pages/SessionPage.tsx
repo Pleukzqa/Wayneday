@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { forgetMember, setTokens, api } from '../api.ts'
 import { invitedMemberFromHash, IS_DEMO, sessionHash } from '../routes.ts'
-import { shortDate } from '../shared/dates.ts'
+import { periodText, shortDate, whenText } from '../shared/dates.ts'
 import { t } from '../shared/i18n.ts'
 import type { Organizer } from '../apiTypes.ts'
 import type { HostNote } from '../shared/types.ts'
@@ -45,7 +45,7 @@ export default function SessionPage({ code }: { code: string }) {
         <div>
           <h1>{session.config.title}</h1>
           <p className="muted small">
-            {session.config.startDate}→ {session.config.endDate}· {session.config.members.length} {t("people ·")}{' '}
+            📅 {periodText(session.config.startDate, session.config.endDate)} · {session.config.members.length} {t("people ·")}{' '}
             {statusText(session)}
           </p>
           <Organizers list={organizers} />
@@ -180,7 +180,7 @@ function MemberNotes({ notes, read }: { notes: HostNote[]; read: (id: string) =>
         <div key={n.id} className="member-note" role="status">
           <div>
             <strong>{n.change ? `✏️ ${t('{who} changed your answers', { who: from(n) })}` : `💬 ${t('Message from {who}', { who: from(n) })}`}</strong>{' '}
-            <span className="muted small">· {new Date(n.at).toLocaleString()}</span>
+            <span className="muted small">· {whenText(n.at)}</span>
             {n.change && <p className="small">{n.change.summary}.</p>}
             <p className="note-text">
               {n.change && <b>{t('Why:')} </b>}
@@ -198,7 +198,7 @@ function MemberNotes({ notes, read }: { notes: HostNote[]; read: (id: string) =>
           <ul>
             {[...seen].reverse().map((n) => (
               <li key={n.id}>
-                <span className="muted">{new Date(n.at).toLocaleString()} · {from(n)}:</span> {n.change ? `${n.change.summary} — ${n.text}` : n.text}
+                <span className="muted">{whenText(n.at)} · {from(n)}:</span> {n.change ? `${n.change.summary} — ${n.text}` : n.text}
               </li>
             ))}
           </ul>

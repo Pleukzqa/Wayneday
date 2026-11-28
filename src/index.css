@@ -134,6 +134,9 @@ button.primary:hover:not(:disabled) {
   background: var(--accent);
   filter: brightness(1.08);
 }
+a {
+  color: var(--accent);
+}
 button.link {
   border: none;
   background: none;
@@ -500,9 +503,16 @@ tr.me th {
 /* segmented */
 .segmented {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
+}
+/* In a column (cards, stacks) a toggle hugs its buttons instead of stretching across with an empty tail. */
+.card > .segmented,
+.stack > .segmented {
+  align-self: flex-start;
 }
 .segmented button {
   border: none;

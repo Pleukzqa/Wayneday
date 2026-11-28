@@ -1,4 +1,4 @@
-import { weekdayShort } from './i18n.ts'
+import { getLang, t, weekdayShort } from './i18n.ts'
 
 // Calendar helpers on plain YYYY-MM-DD strings, computed in UTC so time zones never shift a date.
 
@@ -42,6 +42,45 @@ export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 export function shortDate(s: string): string {
   const d = new Date(parseDate(s))
   return `${weekdayShort()[d.getUTCDay()]} ${d.getUTCDate()}/${d.getUTCMonth() + 1}`
+}
+
+const locale = () => (getLang() === 'th' ? 'th-TH' : 'en-GB')
+
+/** A period in words, e.g. "1 – 31 Dec 2026" (Thai: "1–31 ธ.ค. 2569"). Falls back to the raw dates. */
+export function periodText(start: string, end: string): string {
+  if (!isDate(start) || !isDate(end)) return `${start} – ${end}`
+  try {
+    const f = new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+    return f.formatRange(parseDate(start), parseDate(end))
+  } catch {
+    return `${start} – ${end}`
+  }
+}
+
+/**
+ * When something happened, in the app's language and short: "just now", "5 min ago", "today 14:05",
+ * "28 Nov, 14:05", or with the year when it isn't this year. `now` is for tests.
+ */
+export function whenText(ms: number, now = Date.now()): string {
+  const d = new Date(ms)
+  if (Number.isNaN(d.getTime())) return ''
+  const ago = now - ms
+  if (ago >= 0 && ago < 60_000) return t('just now')
+  if (ago >= 0 && ago < 3_600_000) return t('{n} min ago', { n: Math.floor(ago / 60_000) })
+  const time = d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })
+  const today = new Date(now)
+  if (d.toDateString() === today.toDateString()) return t('today {time}', { time })
+  const sameYear = d.getFullYear() === today.getFullYear()
+  const day = d.toLocaleDateString(locale(), { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) })
+  return `${day}, ${time}`
+}
+
+/** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st (English only; Thai just uses the number). */
+export function ordinal(n: number): string {
+  if (getLang() === 'th') return String(n)
+  const tens = n % 100
+  if (tens >= 11 && tens <= 13) return `${n}th`
+  return `${n}${({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th'}`
 }
 
 /**

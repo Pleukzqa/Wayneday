@@ -7,7 +7,7 @@ import { exportCsv, exportPng, exportToDrive, exportXlsx, personTable } from '..
 import { SchoolChanges, SchoolOptions, StudentNotes, SuggestTrades, TradesCard } from './SchoolRoster.tsx'
 import { findArrangements, rearrangeStudents, repairInBackground, type RepairResult } from '../runSolver.ts'
 import { buildAiPrompt, importAiResult } from '../shared/ai.ts'
-import { addDays, changeableFrom, shortDate } from '../shared/dates.ts'
+import { addDays, changeableFrom, shortDate, whenText } from '../shared/dates.ts'
 import { fmtPoints, reqCount, ruleSources, sourceMatches } from '../shared/calendar.ts'
 import { responseFor, validate, type CountResult } from '../shared/solver.ts'
 import {
@@ -566,11 +566,11 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
         <section className={`card status ${schedule.status}`}>
           {schedule.status === 'final' ? (
             <p>
-              <strong>{t("Final roster.")}</strong> {t("Published")} {new Date(schedule.generatedAt).toLocaleString()}{t(". Swaps still go through the host.")}</p>
+              <strong>{t("Final roster.")}</strong> {t("Published")} {whenText(schedule.generatedAt)}{t(". Swaps still go through the host.")}</p>
           ) : inReview ? (
             <p>
               <strong>{t("In review")}</strong> {t("— raise concerns or ask for swaps for the next")} {duration(schedule.reviewUntil - now)} {t("(until")}{' '}
-              {new Date(schedule.reviewUntil).toLocaleString()}).
+              {whenText(schedule.reviewUntil)}).
                           </p>
           ) : (
             <p>
@@ -1082,7 +1082,7 @@ function ConcernItem({
         <strong>{name(c.memberId)}</strong>
         {c.private && <span className="badge">🔒 {mine ? t('Only you and the hosts') : t('Private')}</span>}
         {c.date && <span className="badge">{shortDate(c.date)}</span>}
-        <span className="muted tiny"> {new Date(c.createdAt).toLocaleString()}</span>
+        <span className="muted tiny"> {whenText(c.createdAt)}</span>
       </div>
       <p>{c.text}</p>
       <div className="row wrap concern-actions">
@@ -1127,7 +1127,7 @@ function ConcernItem({
             <li key={r.id}>
               <span className="small">
                 <strong>{r.memberId === 'host' ? (r.by ? `${r.by} (${t(r.role === 'cohost' ? 'Co-host' : 'Host')})` : t(r.role === 'cohost' ? 'Co-host' : 'Host')) : name(r.memberId)}</strong>{' '}
-                <span className="muted tiny">{new Date(r.at).toLocaleString()}</span>
+                <span className="muted tiny">{whenText(r.at)}</span>
               </span>
               <p>{r.text}</p>
               {(me.isHost || (me.memberId !== null && r.memberId === me.memberId)) && (
@@ -1575,7 +1575,7 @@ function SavedArrangements({
                 </ConfirmButton>
               </span>
             </div>
-            <span className="muted small">{t('Saved {time}', { time: new Date(x.savedAt).toLocaleString() })}</span>
+            <span className="muted small">{t('Saved {time}', { time: whenText(x.savedAt) })}</span>
             <p className="small">{studentRuleReport(config, responses, x.roster).summary.join(' · ')}</p>
           </li>
         ))}

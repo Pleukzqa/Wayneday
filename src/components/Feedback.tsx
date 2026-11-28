@@ -2,6 +2,7 @@
 // Members see and edit their own; hosts see everyone's, with averages.
 import { useState } from 'react'
 import { api } from '../api.ts'
+import { whenText } from '../shared/dates.ts'
 import { t } from '../shared/i18n.ts'
 import { FEEDBACK_QUESTIONS, type Feedback } from '../shared/types.ts'
 import type { SessionProps } from './props.ts'
@@ -87,7 +88,7 @@ function MyFeedback({
     <div className="stack-tight">
       <p className="muted small">
         {mine
-          ? t('Thanks — you sent this {time}. You can change it.', { time: new Date(mine.at).toLocaleString() })
+          ? t('Thanks — you sent this {time}. You can change it.', { time: whenText(mine.at) })
           : t('The roster is final. How did it go? Tap the stars (1 = poor, 5 = great) — skip any you like.')}
       </p>
       {questions('roster')}
@@ -173,7 +174,7 @@ function Results({ session }: { session: SessionProps['session'] }) {
                   .map((f, i) => (
                     <li key={`${f.memberId}-${i}`}>
                       <span className="muted small">
-                        {name(f)} · {new Date(f.at).toLocaleString()}
+                        {name(f)} · {whenText(f.at)}
                       </span>
                       <p className="note-text">{f.text}</p>
                     </li>
@@ -191,7 +192,7 @@ function Results({ session }: { session: SessionProps['session'] }) {
                   .map((f, i) => (
                     <li key={`${f.memberId}-h${i}`}>
                       <span className="muted small">
-                        {name(f)} · {new Date(f.at).toLocaleString()}
+                        {name(f)} · {whenText(f.at)}
                       </span>
                       <p className="note-text">{f.hostText}</p>
                     </li>

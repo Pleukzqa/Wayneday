@@ -1219,6 +1219,7 @@ export function RosterModeCard({ draft, edit, ro }: { draft: SessionConfig; edit
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ')
 const ROLE_LABEL: Record<DutyRole, string> = { resident: 'residents', staff: 'staff' }
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** Set the names in one hospital-roster cell, creating people for new names and dropping people no longer on it. */
 function setDutyNames(c: SessionConfig, date: string, shiftId: string, role: DutyRole, names: string[]): SessionConfig {
@@ -1391,7 +1392,7 @@ export function DutyRosterCard({ draft, edit, ro }: { draft: SessionConfig; edit
   const [msg, setMsg] = useState<string | null>(null)
   const days = dateRange(draft.startDate, draft.endDate)
   const cols = draft.shifts.flatMap((shift) => DUTY_ROLES.map((role) => ({ shift, role })))
-  const title = (c: (typeof cols)[number]) => (draft.shifts.length > 1 ? `${c.shift.name} · ${t(ROLE_LABEL[c.role])}` : t(ROLE_LABEL[c.role]))
+  const title = (c: (typeof cols)[number]) => (draft.shifts.length > 1 ? `${c.shift.name} · ${t(ROLE_LABEL[c.role])}` : capitalize(t(ROLE_LABEL[c.role])))
   const doctors = draft.members.filter((m) => m.type !== 'student')
   const nameOf = (id: string) => draft.members.find((m) => m.id === id)?.name ?? '?'
   const daysFilled = new Set(draft.duty.map((a) => a.date)).size
