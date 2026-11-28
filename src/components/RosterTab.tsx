@@ -4,7 +4,7 @@ import { useUnsaved } from '../unsaved.ts'
 import { googleClientId, preloadGoogle } from '../google.ts'
 import { t } from '../shared/i18n.ts'
 import { exportCsv, exportPng, exportToDrive, exportXlsx, personTable } from '../export.ts'
-import { SchoolChanges, SchoolOptions, StudentNotes } from './SchoolRoster.tsx'
+import { SchoolChanges, SchoolOptions, StudentNotes, SuggestTrades, TradesCard } from './SchoolRoster.tsx'
 import { findArrangements, rearrangeStudents, repairInBackground, type RepairResult } from '../runSolver.ts'
 import { buildAiPrompt, importAiResult } from '../shared/ai.ts'
 import { addDays, changeableFrom, shortDate } from '../shared/dates.ts'
@@ -406,6 +406,7 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
               </button>
             )}
           </div>
+          {config.baseline && schedule && !preview && <SuggestTrades {...{ code, session, mutate }} />}
           {config.baseline && (
             <SchoolOptions
               config={config}
@@ -667,6 +668,7 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
           )}</span>
         </div>
       )}
+      {config.baseline && schedule && !preview && <TradesCard {...{ code, session, me, mutate }} />}
       {config.baseline && shown && <SchoolChanges config={config} students={shown.students} />}
       {me.isHost && <StudentNotes config={config} responses={responses} />}
       {me.isHost && shown && hasStudents && <RosterAlerts config={config} responses={responses} roster={shown} label={preview || edit ? t('the roster on screen') : t('the published roster')} />}

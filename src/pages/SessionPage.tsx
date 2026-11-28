@@ -132,6 +132,14 @@ function Announcements({ session, me, go }: { session: SessionProps['session']; 
   if (me.isHost && agreed.length) {
     items.push({ key: 'agreed', text: t('{n} swap(s) agreed and waiting for your approval', { n: agreed.length }), tab: 'roster', action: t('Review') })
   }
+  // Trades Wayneday suggested: waiting for my answer, or (hosts) agreed and waiting for approval.
+  const trades = session.trades ?? []
+  const forMe = trades.filter((x) => x.status === 'suggested' && me.memberId && x.moves.some((m) => m.memberId === me.memberId) && !x.agreed.includes(me.memberId))
+  if (forMe.length) items.push({ key: 'trades-me', icon: '🔁', text: t('{n} trade(s) suggested for you', { n: forMe.length }), tab: 'roster', action: t('See them'), target: 'trades' })
+  const toApprove = trades.filter((x) => x.status === 'agreed')
+  if (me.isHost && toApprove.length) {
+    items.push({ key: 'trades-host', icon: '🔁', text: t('{n} trade(s) agreed and waiting for your approval', { n: toApprove.length }), tab: 'roster', action: t('Review'), target: 'trades' })
+  }
   if (me.isHost && joins.length) items.push({ key: 'joins', text: t('{names} asked to join', { names: joins.map((j) => j.name).join(', ') }), tab: 'setup', action: t('Review') })
   if (!items.length) return null
   return (

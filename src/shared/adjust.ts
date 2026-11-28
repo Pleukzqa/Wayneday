@@ -42,6 +42,10 @@ export const PERSONAL_BASE: Record<PersonalPriority, number> = {
 /** Cost units: a day asked off by level (✕ is never added, only cleared), one trade, one changed shift… */
 const DAY_COST = [0, 1, 3, 8]
 const UNAVAILABLE_COST = 100
+/** A shift someone wants to trade in, when they get it (counted like a ! request the other way round). */
+const WANT_GAIN = 1.5
+/** How much "cram my shifts together" counts: they chose it, so it counts without moving it up their order. */
+const CRAM_WEIGHT = 2
 const TRADE_COST = 1.5
 const THREE_WAY_COST = 2.5
 const KEEP_COST = 0.5
@@ -160,7 +164,12 @@ export function adjustRoster(
   const from = settings.from ?? ''
   const pinned = new Set(start.pinned ?? [])
   const resp = studs.map((m) => studentResponse(config, responses, m.id))
-  const own = studs.map((m) => personalWeights(config, responses[m.id]))
+  const own = studs.map((m) => {
+    const w = personalWeights(config, responses[m.id])
+    // Grouped (e.g. two shifts back to back): they asked for it, so it counts.
+    if (responses[m.id]?.preference === 'dense') w.pattern = CRAM_WEIGHT * personalMultipliers(config, responses[m.id]).pattern
+    return w
+  })
   const duty = dutyOf(config)
   const period = dayDiff(config.startDate, config.endDate) + 1
   const host = hostWeights(config)
@@ -198,6 +207,7 @@ export function adjustRoster(
     basePlaces[p].set(placeKey(x), (basePlaces[p].get(placeKey(x)) ?? 0) + 1)
   }
   const offer = resp.map((r) => new Set(r.offer ?? []))
+  const wants = resp.map((r) => new Set((r.wants ?? []).map((x) => `${x.date}|${x.shiftId}`)))
   /** A person's mark on a cell: -1 = ✕ can't, else how much they asked to avoid it (0 = not at all). */
   const levelOf = (p: number, ci: number) => {
     const lvl = markOn(resp[p], cells[ci].date, cells[ci].shiftId)
@@ -222,6 +232,7 @@ export function adjustRoster(
   const personCost = (p: number, list: number[]) => {
     const w = own[p]
     let days = 0
+    let wanted = 0
     let exams = 0
     let keep = 0
     let pts = 0
@@ -241,6 +252,7 @@ export function adjustRoster(
       const k = placeKey(c)
       const n = left.get(k) ?? 0
       if (n > 0) left.set(k, n - 1)
+      else if (wants[p].has(`${c.date}|${c.shiftId}`)) wanted++
       else if (!offer[p].has(c.date)) keep += KEEP_COST
     }
     const ds = list.map((ci) => cells[ci].day).sort((a, b) => a - b)
@@ -259,7 +271,7 @@ export function adjustRoster(
     const hard = list.reduce((n, ci) => n + (levelOf(p, ci) < 0 ? UNAVAILABLE_COST : 0), 0)
     return (
       hard +
-      w.days * (days - hard) +
+      w.days * (days - hard - WANT_GAIN * wanted) +
       w.exams * exams +
       keep +
       w.spacing * spacing +
@@ -474,9 +486,27 @@ export function tradesBetween(before: StudentAssignment[], after: StudentAssignm
       if (!next) break
       cur = next
     }
-    if (chain.length) out.push({ moves: chain })
+    if (chain.length) out.push(...splitRepeats(chain))
   }
   return out
+}
+
+/**
+ * A chain where someone appears twice (they give two shifts) splits into two smaller chains with the same result:
+ * each person in a trade then gives one shift and takes one.
+ */
+function splitRepeats(chain: Trade['moves']): Trade[] {
+  for (let i = 0; i < chain.length; i++) {
+    const j = chain.findIndex((m, k) => k > i && m.memberId === chain[i].memberId)
+    if (j < 0) continue
+    const x = chain[i].memberId
+    // Between their two moves: they give their second shift and take what their first move took.
+    const inner = [{ memberId: x, from: chain[j].from, to: chain[i].to }, ...chain.slice(i + 1, j)]
+    // Around them: they give their first shift and take what their second move took.
+    const outer = [...chain.slice(0, i), { memberId: x, from: chain[i].from, to: chain[j].to }, ...chain.slice(j + 1)]
+    return [...splitRepeats(inner), ...splitRepeats(outer)].filter((t) => !(t.moves.length === 1 && placeKey(t.moves[0].from) === placeKey(t.moves[0].to)))
+  }
+  return [{ moves: chain }]
 }
 
 /** One line per trade, for the school's coordinator: "A ↔ B: Mon 7/12 16:00–24:00 ⇄ Wed 9/12 16:00–24:00". */

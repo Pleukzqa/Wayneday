@@ -1,6 +1,6 @@
 // Session changes shared by the API server and the in-browser demo, so both enforce the same rules.
 import { followShifts } from './students.ts'
-import { DEFAULT_RESPONSE, FEEDBACK_QUESTIONS, missingReasons, STUDENT_SLOT, type AnswerChange, type Concern, type Draft, type Feedback, type HostNote, type JoinRequest, type MemberResponse, type MemberType, type PublicSession, type Roster, type SwapRequest } from './types.ts'
+import { DEFAULT_RESPONSE, FEEDBACK_QUESTIONS, missingReasons, STUDENT_SLOT, type AnswerChange, type Concern, type Draft, type Feedback, type HostNote, type JoinRequest, type MemberResponse, type MemberType, type PublicSession, type Roster, type SwapRequest, type TradeProposal } from './types.ts'
 
 export interface Actor {
   isHost: boolean
@@ -110,16 +110,17 @@ export function readNote(s: PublicSession, actor: Actor, id: string) {
 }
 
 /** Everyone's answers, with the reasons for days off kept to the person themselves and the hosts. */
+/** Reasons and notes are private: each member gets only their own; hosts get everyone's. */
 export const visibleResponses = (s: PublicSession, actor: Actor): Record<string, MemberResponse> =>
   actor.isHost
     ? s.responses
-    : Object.fromEntries(Object.entries(s.responses).map(([id, r]) => [id, id === actor.memberId || !r.reasons ? r : { ...r, reasons: undefined }]))
+    : Object.fromEntries(Object.entries(s.responses).map(([id, r]) => [id, id === actor.memberId || (!r.reasons && !r.note) ? r : { ...r, reasons: undefined, note: '' }]))
 
 /** The host's change log, without the reasons inside others' earlier answers. */
 export const visibleChanges = (s: PublicSession, actor: Actor): AnswerChange[] =>
   actor.isHost
     ? s.changes
-    : s.changes.map((c) => (c.memberId === actor.memberId || !c.before?.reasons ? c : { ...c, before: { ...c.before, reasons: undefined } }))
+    : s.changes.map((c) => (c.memberId === actor.memberId || (!c.before?.reasons && !c.before?.note) ? c : { ...c, before: { ...c.before!, reasons: undefined, note: '' } }))
 
 /** The notes a viewer may see: all for hosts, their own for a member, none for anyone else. */
 export const visibleNotes = (s: PublicSession, actor: Actor) => (s.notes ?? []).filter((n) => actor.isHost || n.memberId === actor.memberId)
@@ -382,6 +383,100 @@ export function actOnSwap(s: PublicSession, actor: Actor, swapId: string, a: Swa
       swap.status = 'cancelled'
       swap.resolvedAt = Date.now()
       return
+  }
+}
+
+// ---------- trades Wayneday suggests (premade roster) ----------
+
+type Spot = { date: string; shiftId: string; requirementId?: string }
+const sameSpot = (a: Spot, b: Spot) => a.date === b.date && a.shiftId === b.shiftId && (a.requirementId ?? '') === (b.requirementId ?? '')
+/** Where a member holds this spot in the roster's students (not one of the `skip` indexes). */
+const heldAt = (r: Roster, memberId: string, x: Spot, skip: number[] = []) => r.students.findIndex((a, i) => !skip.includes(i) && a.memberId === memberId && sameSpot(a, x))
+
+/** Does each move still fit the roster: every giver holds what they give, and every shift taken is given by someone in it? */
+function tradeFits(r: Roster, moves: TradeProposal['moves']) {
+  const used: number[] = []
+  for (const m of moves) {
+    const i = heldAt(r, m.memberId, m.from, used)
+    if (i < 0) return null
+    used.push(i)
+  }
+  if (!moves.every((m) => moves.some((o) => o.memberId !== m.memberId && sameSpot(o.from, m.to)))) return null
+  return used
+}
+
+/**
+ * Hosts: send Wayneday's suggested trades to the people in them. Suggestions nobody acted on are replaced; trades
+ * already agreed or done stay.
+ */
+export function suggestTrades(s: PublicSession, actor: Actor, trades: TradeProposal['moves'][]) {
+  if (!actor.isHost) throw new OpError(403, 'Only the host can send suggested trades')
+  if (!s.schedule) throw new OpError(409, 'Publish the roster first')
+  const fresh: TradeProposal[] = []
+  for (const moves of trades.slice(0, 100)) {
+    if (moves.length < 2 || moves.length > 6 || new Set(moves.map((m) => m.memberId)).size !== moves.length) throw new OpError(400, 'A trade is between 2–6 different people')
+    if (!tradeFits(s.schedule, moves)) throw new OpError(409, 'A suggested trade no longer fits the roster; suggest again')
+    fresh.push({ id: newId(), moves: moves.map((m) => ({ memberId: m.memberId, from: { ...m.from }, to: { ...m.to } })), agreed: [], status: 'suggested', createdAt: Date.now() })
+  }
+  const kept = (s.trades ?? []).filter((x) => x.status !== 'suggested')
+  s.trades = [...kept, ...fresh].slice(-300)
+  return fresh
+}
+
+export type TradeAction = 'agree' | 'unagree' | 'decline' | 'approve'
+
+export function actOnTrade(s: PublicSession, actor: Actor, id: string, action: TradeAction) {
+  const tr = (s.trades ?? []).find((x) => x.id === id)
+  if (!tr) throw new OpError(404, 'No such trade')
+  const mine = Boolean(actor.memberId && tr.moves.some((m) => m.memberId === actor.memberId))
+  const live = tr.status === 'suggested' || tr.status === 'agreed'
+  switch (action) {
+    case 'agree':
+    case 'unagree':
+      if (!mine) throw new OpError(403, 'This trade isn’t yours')
+      if (!live) throw new OpError(409, 'This trade is closed')
+      tr.agreed = action === 'agree' ? [...new Set([...tr.agreed, actor.memberId!])] : tr.agreed.filter((x) => x !== actor.memberId)
+      tr.status = tr.moves.every((m) => tr.agreed.includes(m.memberId)) ? 'agreed' : 'suggested'
+      return
+    case 'decline':
+      if (!mine && !actor.isHost) throw new OpError(403, 'This trade isn’t yours')
+      if (!live) throw new OpError(409, 'This trade is closed')
+      tr.status = 'declined'
+      tr.declinedBy = actor.memberId && mine ? actor.memberId : 'host'
+      tr.resolvedAt = Date.now()
+      return
+    case 'approve': {
+      if (!actor.isHost) throw new OpError(403, 'Only the host can approve trades')
+      if (tr.status !== 'agreed') throw new OpError(409, 'Everyone in the trade needs to agree first')
+      const sched = s.schedule
+      const cells = sched && tradeFits(sched, tr.moves)
+      if (!sched || !cells) {
+        tr.status = 'stale'
+        tr.resolvedAt = Date.now()
+        throw new OpError(409, 'The roster changed since this trade was agreed; it can no longer be applied')
+      }
+      const students = sched.students.map((a) => ({ ...a }))
+      // Each shift given goes to whoever in the trade takes it.
+      tr.moves.forEach((m, k) => {
+        const taker = tr.moves.find((o) => sameSpot(o.to, m.from) && o.memberId !== m.memberId)!
+        students[cells[k]].memberId = taker.memberId
+      })
+      s.schedule = { ...sched, students, presenters: sched.presenters.map((p) => ({ ...p })) }
+      // A presentation drawn from a traded shift goes with it (between the two in a two-way trade).
+      if (tr.moves.length === 2) {
+        followShifts(s.config, [...sched.assignments, ...sched.students], [...s.schedule.assignments, ...s.schedule.students], s.schedule.presenters, [tr.moves[0].memberId, tr.moves[1].memberId], sched.pinned)
+      }
+      tr.status = 'done'
+      tr.resolvedAt = Date.now()
+      // Other open trades that touch a shift that just moved no longer fit.
+      for (const o of s.trades ?? []) {
+        if ((o.status === 'suggested' || o.status === 'agreed') && !tradeFits(s.schedule, o.moves)) {
+          o.status = 'stale'
+          o.resolvedAt = Date.now()
+        }
+      }
+      return
+    }
   }
 }
 

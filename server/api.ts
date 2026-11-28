@@ -3,7 +3,7 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import express, { type Request, type Response, type NextFunction } from 'express'
 import { isDate } from '../src/shared/dates.ts'
-import { actOnSwap, addConcern, addNote, createJoin, removeConcern, removeReply, replyConcern, resolveConcern, visibleConcerns, voteConcern, decideJoin, OpError, readNote, removeArrangement, removeNote, requestSwap, saveArrangement, saveFeedback, saveResponse, visibleFeedback, visibleNotes, visibleResponses, visibleChanges, type SwapAction } from '../src/shared/ops.ts'
+import { actOnSwap, actOnTrade, suggestTrades, type TradeAction, addConcern, addNote, createJoin, removeConcern, removeReply, replyConcern, resolveConcern, visibleConcerns, voteConcern, decideJoin, OpError, readNote, removeArrangement, removeNote, requestSwap, saveArrangement, saveFeedback, saveResponse, visibleFeedback, visibleNotes, visibleResponses, visibleChanges, type SwapAction } from '../src/shared/ops.ts'
 import {
   ANY_SHIFT,
   DEFAULT_STUDENTS,
@@ -347,6 +347,15 @@ function cleanResponse(raw: unknown): MemberResponse {
     ...(Number(r.ready) > 0 ? { ready: Math.min(Math.floor(Number(r.ready)), Date.now()) } : {}),
     ...reasonsOf(r),
     ...(Array.isArray(r.offer) && r.offer.length ? { offer: [...new Set(arr(r.offer, 400).filter(isDate))].sort() } : {}),
+    ...(Array.isArray(r.wants) && r.wants.length
+      ? {
+          wants: arr(r.wants, 400)
+            .map((b) => b as Record<string, unknown>)
+            .filter((b) => isDate(b.date) && str(b.shiftId, 40))
+            .map((b) => ({ date: b.date as string, shiftId: str(b.shiftId, 40) }))
+            .filter((b, i, all) => all.findIndex((c) => c.date === b.date && c.shiftId === b.shiftId) === i),
+        }
+      : {}),
     ...(order(r.priorities, PERSONAL_PRIORITIES) ? { priorities: order(r.priorities, PERSONAL_PRIORITIES) } : {}),
     updatedAt: Date.now(),
   }
@@ -621,6 +630,7 @@ export function createApi(opts: ApiOptions) {
           pendingAuth: {},
           claimed: [],
           swaps: [],
+          trades: [],
           joinRequests: [],
           changes: [],
           // New sessions share student places equally unless the host sets a number.
@@ -881,6 +891,39 @@ export function createApi(opts: ApiOptions) {
     const o = (v ?? {}) as Record<string, unknown>
     return { date: str(o.date, 10), shiftId: str(o.shiftId, 40), requirementId: str(o.requirementId, 40) }
   }
+
+  const spot = (v: unknown) => {
+    const o = (v ?? {}) as Record<string, unknown>
+    const requirementId = str(o.requirementId, 40)
+    return { date: str(o.date, 10), shiftId: str(o.shiftId, 40), ...(requirementId ? { requirementId } : {}), memberId: str(o.memberId, 40) }
+  }
+
+  router.post(
+    '/sessions/:code/trades',
+    handle((req) => {
+      const raw = arr((req.body as { trades?: unknown })?.trades, 100)
+      const trades = raw.map((t) =>
+        arr(t, 6).map((m) => {
+          const o = (m ?? {}) as Record<string, unknown>
+          return { memberId: str(o.memberId, 40), from: spot(o.from), to: spot(o.to) }
+        }),
+      )
+      return mutate(req, code(req), (s, me) => {
+        suggestTrades(s, me, trades)
+      })
+    }),
+  )
+
+  router.post(
+    '/sessions/:code/trades/:id',
+    handle((req) => {
+      const action = str((req.body as { action?: unknown })?.action, 20)
+      if (!['agree', 'unagree', 'decline', 'approve'].includes(action)) throw new HttpError(400, 'Unknown action')
+      return mutate(req, code(req), (s, me) => {
+        actOnTrade(s, me, String(req.params.id), action as TradeAction)
+      })
+    }),
+  )
 
   router.post(
     '/sessions/:code/swaps',

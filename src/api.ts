@@ -1,7 +1,7 @@
 import { accountToken, type Account } from './account.ts'
 import type { MySession, SessionView } from './apiTypes.ts'
-import type { SwapAction } from './shared/ops.ts'
-import type { MemberResponse, MemberType, Roster, Schedule, SessionConfig } from './shared/types.ts'
+import type { SwapAction, TradeAction } from './shared/ops.ts'
+import type { MemberResponse, MemberType, Roster, Schedule, SessionConfig, TradeProposal } from './shared/types.ts'
 
 export type { HostInfo, Me, MySession, SessionView } from './apiTypes.ts'
 
@@ -98,6 +98,8 @@ export const api = {
   requestSwap: (code: string, body: { date: string; shiftId: string; requirementId: string; note: string }) =>
     call<SessionView>(code, 'POST', `/sessions/${code}/swaps`, body),
   actOnSwap: (code: string, id: string, action: SwapAction) => call<SessionView>(code, 'POST', `/sessions/${code}/swaps/${id}`, action),
+  suggestTrades: (code: string, trades: TradeProposal['moves'][]) => call<SessionView>(code, 'POST', `/sessions/${code}/trades`, { trades }),
+  actOnTrade: (code: string, id: string, action: TradeAction) => call<SessionView>(code, 'POST', `/sessions/${code}/trades/${id}`, { action }),
   requestJoin: (code: string, name: string, type: MemberType, pin: string) =>
     call<{ requestToken: string }>(code, 'POST', `/sessions/${code}/join`, { name, type, pin }),
   decideJoin: (code: string, id: string, approve: boolean, memberId?: string) =>

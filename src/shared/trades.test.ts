@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { adjustRoster, tradesBetween } from './adjust.ts'
+import { blank, schoolGrid } from './fixtures.ts'
+import { configFromImport, readRosterGrid } from './importRoster.ts'
+import { actOnTrade, OpError, suggestTrades, visibleResponses } from './ops.ts'
+import { DEFAULT_RESPONSE, setMark, type MemberResponse, type PublicSession, type StudentAssignment } from './types.ts'
+
+const resp = (o: Partial<MemberResponse>): MemberResponse => ({ ...DEFAULT_RESPONSE, ...o })
+
+/** A session on the school's roster, published as it is. */
+function school(): PublicSession {
+  const config = configFromImport(blank(), readRosterGrid(schoolGrid()), {}, 'school.xlsx', 1)
+  return {
+    code: 'a-b-c',
+    createdAt: 0,
+    version: 0,
+    config,
+    claimed: [],
+    responses: {},
+    schedule: { status: 'review', assignments: [], students: config.baseline!.students.map((x) => ({ ...x })), presenters: [], generatedAt: 0, reviewUntil: Date.now() + 1e6, source: 'manual' },
+    concerns: [],
+    swaps: [],
+    trades: [],
+    joinRequests: [],
+    changes: [],
+    notes: [],
+    feedback: [],
+  }
+}
+const host = { isHost: true, memberId: null }
+const as = (memberId: string) => ({ isHost: false, memberId })
+const swap = (a: StudentAssignment, b: StudentAssignment) => [
+  { memberId: a.memberId, from: a, to: { ...b, memberId: a.memberId } },
+  { memberId: b.memberId, from: b, to: { ...a, memberId: b.memberId } },
+]
+
+test('trades: hosts suggest, everyone in it agrees, a host approves and the roster changes; clashing trades go stale', () => {
+  const s = school()
+  const st = s.schedule!.students
+  const [a, b] = [st[0], st.find((x) => x.memberId !== st[0].memberId && x.date !== st[0].date)!]
+  const c = st.find((x) => x.memberId !== a.memberId && x.memberId !== b.memberId && x.date !== a.date && x.date !== b.date)!
+  assert.throws(() => suggestTrades(s, as(a.memberId), [swap(a, b)]), OpError, 'only hosts suggest')
+  assert.throws(() => suggestTrades(s, host, [[...swap(a, b)].map((m) => ({ ...m, from: { ...m.from, date: '2026-01-01' } }))]), OpError, 'must fit the roster')
+  const [t1, t2] = suggestTrades(s, host, [swap(a, b), swap(a, c)])
+  assert.throws(() => actOnTrade(s, host, t1.id, 'approve'), OpError, 'not agreed yet')
+  assert.throws(() => actOnTrade(s, as(c.memberId), t1.id, 'agree'), OpError, 'not in it')
+  actOnTrade(s, as(a.memberId), t1.id, 'agree')
+  assert.equal(t1.status, 'suggested')
+  actOnTrade(s, as(b.memberId), t1.id, 'agree')
+  assert.equal(t1.status, 'agreed')
+  actOnTrade(s, host, t1.id, 'approve')
+  assert.equal(t1.status, 'done')
+  const now = s.schedule!.students
+  assert.ok(now.some((x) => x.memberId === a.memberId && x.date === b.date && x.shiftId === b.shiftId))
+  assert.ok(now.some((x) => x.memberId === b.memberId && x.date === a.date && x.shiftId === a.shiftId))
+  assert.equal(now.length, st.length, 'places unchanged')
+  assert.equal(t2.status, 'stale', 'a gave that shift away already')
+  // Suggesting again replaces what nobody answered, keeps what's done.
+  const [t3] = suggestTrades(s, host, [swap(now.find((x) => x.memberId === c.memberId)!, now.find((x) => x.memberId === b.memberId && x.date !== a.date)!)])
+  actOnTrade(s, as(c.memberId), t3.id, 'decline')
+  assert.equal(t3.status, 'declined')
+  assert.deepEqual(s.trades!.map((x) => x.status).sort(), ['declined', 'done', 'stale'])
+})
+
+test('notes are private to the person and the hosts', () => {
+  const s = school()
+  const [m1, m2] = s.config.members
+  s.responses[m1.id] = resp({ note: 'Please not 24/12 evening' })
+  assert.equal(visibleResponses(s, as(m2.id))[m1.id].note, '')
+  assert.equal(visibleResponses(s, as(m1.id))[m1.id].note, 'Please not 24/12 evening')
+  assert.equal(visibleResponses(s, host)[m1.id].note, 'Please not 24/12 evening')
+})
+
+test('suggesting: a shift someone wants to trade in goes to them from someone who wants it out', () => {
+  const s = school()
+  const base = s.schedule!.students
+  const me = s.config.members[0].id
+  // Someone else's shift on a day I'm free (I'm fine with consecutive days), that they'd rather trade out; I want it.
+  const mine = base.filter((x) => x.memberId === me).map((x) => Date.parse(x.date))
+  const theirs = base.find((x) => x.memberId !== me && mine.every((d) => Math.abs(d - Date.parse(x.date)) >= 86_400_000))!
+  assert.ok(theirs, 'a shift I could take')
+  const other = theirs.memberId
+  const answers = {
+    [me]: resp({ minInterval: 1, wants: [{ date: theirs.date, shiftId: theirs.shiftId }] }),
+    [other]: setMark(resp({}), theirs.date, theirs.shiftId, 1),
+  }
+  const opts = adjustRoster(s.config, answers, { students: base }, { likeForLike: false })
+  assert.ok(opts.length > 0)
+  const best = opts[opts.length - 1].students
+  assert.ok(best.some((x) => x.memberId === me && x.date === theirs.date && x.shiftId === theirs.shiftId), 'I get the shift I wanted')
+  // As trades to send: each a closed chain, everyone gives one and takes one.
+  for (const tr of tradesBetween(base, best)) assert.ok(tr.moves.every((m) => tr.moves.some((o) => o.from.date === m.to.date && o.from.shiftId === m.to.shiftId && o.memberId !== m.memberId)))
+})
+
+test('suggesting: cramming puts two shifts back to back on one day for someone who asks', () => {
+  const s = school()
+  s.config.anyKind = true
+  const base = s.schedule!.students
+  const me = s.config.members[0].id
+  const sameDay = (xs: StudentAssignment[]) => {
+    const ds = xs.filter((x) => x.memberId === me).map((x) => x.date)
+    return ds.length - new Set(ds).size
+  }
+  assert.equal(sameDay(base), 0)
+  const opts = adjustRoster(s.config, { [me]: resp({ minInterval: 0, preference: 'dense' }) }, { students: base }, { likeForLike: false })
+  assert.ok(opts.length > 0)
+  assert.ok(sameDay(opts[opts.length - 1].students) > 0)
+})
+
+test('trades to send: a chain where someone gives two shifts splits into two trades, each person once', () => {
+  const at = (date: string, memberId: string): StudentAssignment => ({ date, shiftId: 'd', requirementId: 'p', memberId })
+  const before = [at('2026-12-01', 'x'), at('2026-12-02', 'y'), at('2026-12-03', 'x'), at('2026-12-04', 'z')]
+  const after = [at('2026-12-01', 'z'), at('2026-12-02', 'x'), at('2026-12-03', 'y'), at('2026-12-04', 'x')]
+  const trades = tradesBetween(before, after)
+  assert.equal(trades.reduce((n, tr) => n + tr.moves.length, 0), 4)
+  for (const tr of trades) {
+    assert.equal(new Set(tr.moves.map((m) => m.memberId)).size, tr.moves.length, 'nobody twice in one trade')
+    // Closed: every shift taken is given by someone else in it.
+    assert.ok(tr.moves.every((m) => tr.moves.some((o) => o.memberId !== m.memberId && o.from.date === m.to.date)))
+  }
+  // Applied one after the other, they give the same roster.
+  const s = { students: before.map((x) => ({ ...x })) }
+  for (const tr of trades) for (const m of tr.moves) s.students.find((x) => x.date === m.to.date)!.memberId = m.memberId
+  assert.deepEqual(s.students.map((x) => x.memberId), after.map((x) => x.memberId))
+})

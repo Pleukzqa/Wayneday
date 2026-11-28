@@ -343,14 +343,14 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
         </section>
       )}
       {mine && me.memberId && config.baseline && (
-        <MySchoolShifts config={config} memberId={me.memberId} r={mine} editable={canEdit(me.memberId)} set={setPref} />
+        <MySchoolShifts config={config} memberId={me.memberId} current={session.schedule?.students ?? config.baseline.students} r={mine} editable={canEdit(me.memberId)} set={setPref} />
       )}
       {mine && me.memberId && myType === 'student' && <MyPriorities config={config} r={mine} editable={canEdit(me.memberId)} set={setPref} />}
       {mine && me.memberId && (
         <section className="card">
           <h2>💬 {t('Anything else?')}</h2>
           <label>
-            <span className="muted small">{t('Needs or concerns the options above don’t cover — the hosts read every one, and the AI hand-off includes them.')}</span>
+            <span className="muted small">{t('Needs or concerns the options above don’t cover. Only you and the hosts see it; the hosts see it beside your trades, and the AI hand-off includes it.')}</span>
             <textarea
               rows={3}
               maxLength={1000}

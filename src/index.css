@@ -2257,16 +2257,49 @@ body.no-scroll {
   padding: 0.15rem 0.45rem;
   font-size: 0.85rem;
 }
-.chips .chip-btn[aria-pressed] {
+.chips .chip-btn[aria-pressed],
+.want-day .chip-btn[aria-pressed] {
   border-color: var(--border);
   border-radius: 999px;
   padding: 0.15rem 0.6rem;
   cursor: pointer;
 }
-.chips .chip-btn[aria-pressed='true'] {
+.chips .chip-btn[aria-pressed='true'],
+.want-day .chip-btn[aria-pressed='true'] {
   background: var(--accent);
   color: var(--accent-text);
 }
 .pre-line {
   white-space: pre-line;
+}
+/* Trades suggested from a premade roster. */
+.trade-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+.trade-list > .trade {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.5rem 0.75rem;
+}
+.trade-list > .trade.agreed {
+  border-color: var(--accent);
+}
+.trade-list > .trade.done,
+.trade-list > .trade.declined,
+.trade-list > .trade.stale {
+  opacity: 0.6;
+}
+.trade-list > .trade ul {
+  padding-left: 1rem;
+  margin: 0.2rem 0;
+}
+.want-day {
+  gap: 0.3rem;
+  margin: 0.15rem 0;
+}
+.want-date {
+  min-width: 5.5rem;
 }

@@ -317,6 +317,8 @@ export interface MemberResponse {
   offer?: string[]
   /** Shifts they can't work at all, one shift at a time (✕ on a whole day is in `unavailable`). */
   blocked?: ShiftMark[]
+  /** Shifts they'd like to trade in (take from someone else), with a premade roster. */
+  wants?: ShiftMark[]
   /** What matters most to them, most important first (PERSONAL_PRIORITIES; missing ones follow in the default order). */
   priorities?: PersonalPriority[]
 }
@@ -510,6 +512,23 @@ export interface SwapRequest {
   resolvedAt?: number
 }
 
+/**
+ * A trade Wayneday suggests to the people in it: each gives up one shift and takes another (two swap, or three pass
+ * round). It happens when everyone in it agrees and a host approves.
+ */
+export interface TradeProposal {
+  id: string
+  moves: { memberId: string; from: StudentAssignment; to: StudentAssignment }[]
+  /** Who in it has agreed. */
+  agreed: string[]
+  /** 'suggested' → everyone agreed ('agreed') → a host applied it ('done'); or someone said no ('declined'), or the
+   * roster changed so it no longer fits ('stale'). */
+  status: 'suggested' | 'agreed' | 'done' | 'declined' | 'stale'
+  declinedBy?: string
+  createdAt: number
+  resolvedAt?: number
+}
+
 export interface JoinRequest {
   id: string
   name: string
@@ -582,6 +601,8 @@ export interface PublicSession {
   schedule: Schedule | null
   concerns: Concern[]
   swaps: SwapRequest[]
+  /** Trades Wayneday suggested from everyone's answers (premade roster). */
+  trades?: TradeProposal[]
   joinRequests: JoinRequest[]
   changes: AnswerChange[]
   /** Host notes this viewer may see: all of them for hosts, their own for a member. */
@@ -635,6 +656,7 @@ export function normalizeSession(s: PublicSession): PublicSession {
     },
     schedule: s.schedule ? { ...s.schedule, students: s.schedule.students ?? [], presenters: s.schedule.presenters ?? [] } : null,
     swaps: s.swaps ?? [],
+    trades: s.trades ?? [],
     joinRequests: s.joinRequests ?? [],
     changes: s.changes ?? [],
     notes: s.notes ?? [],
