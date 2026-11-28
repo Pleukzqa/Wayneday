@@ -1218,4 +1218,7 @@ export const TH: Record<string, string> = {
   "Keep shifts during an exam empty": "ไม่ให้มีนิสิตในเวรที่ทับเวลาสอบ",
   "(off: students come to the shift after the exam)": "(ปิด: นิสิตสอบเสร็จแล้วค่อยมาอยู่เวร)",
   "during it — they come after": "ทับเวลาสอบ — สอบเสร็จค่อยมา",
+  "The school’s roster in Setup was updated after this roster was published; everyone still sees the earlier version.": "ตารางของคณะในการตั้งค่าถูกปรับปรุงหลังจากเผยแพร่ตารางนี้ ทุกคนยังเห็นฉบับเดิมอยู่",
+  "Publish the updated school’s roster": "เผยแพร่ตารางของคณะฉบับปรับปรุง",
+  "(replaces the published roster, including trades already made on it)": "(แทนที่ตารางที่เผยแพร่อยู่ รวมถึงการแลกที่ทำไปแล้วบนตารางนั้น)",
 }

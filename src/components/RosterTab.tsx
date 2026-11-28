@@ -199,6 +199,9 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
   const dutyKey = (xs: { date: string; shiftId: string; requirementId: string; memberId: string }[]) =>
     xs.map((a) => `${a.date}|${a.shiftId}|${a.requirementId}|${a.memberId}`).sort().join(',')
   const dutyChanged = hospital && schedule !== null && dutyKey(schedule.assignments) !== dutyKey(dutyOf(config))
+  // The school's roster was replaced in Setup after publishing, and the published roster is still different.
+  const studentKey = (xs: StudentAssignment[]) => xs.map((a) => `${a.date}|${a.shiftId}|${a.requirementId ?? ''}|${a.memberId}`).sort().join(',')
+  const schoolUpdated = Boolean(config.baseline && schedule && config.baseline.importedAt > schedule.generatedAt && studentKey(schedule.students) !== studentKey(config.baseline.students))
 
   async function find() {
     setRunning('find')
@@ -666,6 +669,18 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
           <span className="small">{t(
             "(students stay where they are — find arrangements again if they should move)"
           )}</span>
+        </div>
+      )}
+      {me.isHost && schoolUpdated && !preview && (
+        <div className="alert warn">
+          {t('The school’s roster in Setup was updated after this roster was published; everyone still sees the earlier version.')}{' '}
+          <button
+            className="primary"
+            onClick={() => void publish({ assignments: schedule!.assignments, students: config.baseline!.students.map((x) => ({ ...x })), presenters: [] }, 'manual', schedule!.status, true)}
+          >
+            {t('Publish the updated school’s roster')}
+          </button>{' '}
+          <span className="small">{t('(replaces the published roster, including trades already made on it)')}</span>
         </div>
       )}
       {config.baseline && schedule && !preview && <TradesCard {...{ code, session, me, mutate }} />}
