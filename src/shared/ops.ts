@@ -429,22 +429,72 @@ export function workingStudents(s: Pick<PublicSession, 'config' | 'schedule' | '
 }
 
 /**
- * Hosts: send Wayneday's suggested trades to the people in them. Suggestions nobody acted on are replaced; trades
- * already agreed or done stay.
+ * The roster as it will be once the trades everyone already agreed to (not yet approved) are made: new trades are
+ * found on it, so they don't fight the agreed ones.
+ */
+export function plannedStudents(s: Pick<PublicSession, 'config' | 'schedule' | 'trades'>): StudentAssignment[] {
+  let cur = workingStudents(s)
+  for (const tr of (s.trades ?? []).filter((x) => x.status === 'agreed')) cur = withTrade(cur, tr.moves) ?? cur
+  return cur
+}
+
+/** Does a trade fit the roster everyone answers on, or that roster once the agreed trades are made? */
+function fitsNowOrPlanned(s: PublicSession, moves: TradeProposal['moves']) {
+  const roster = (students: StudentAssignment[]) => ({ assignments: [], students, presenters: [] })
+  return Boolean(tradeFits(roster(workingStudents(s)), moves) || tradeFits(roster(plannedStudents(s)), moves))
+}
+
+const copyMoves = (moves: TradeProposal['moves']) => moves.map((m) => ({ memberId: m.memberId, from: { ...m.from }, to: { ...m.to } }))
+const validMoves = (moves: TradeProposal['moves'], most: number) =>
+  moves.length >= 2 && moves.length <= most && new Set(moves.map((m) => m.memberId)).size === moves.length
+
+/**
+ * Hosts: send Wayneday's suggested trades to the people in them. Its earlier suggestions nobody acted on are
+ * replaced; trades someone proposed, and those already agreed or done, stay.
  */
 export function suggestTrades(s: PublicSession, actor: Actor, trades: TradeProposal['moves'][]) {
   if (!actor.isHost) throw new OpError(403, 'Only the host can send suggested trades')
   if (!s.config.baseline && !s.schedule) throw new OpError(409, 'Publish the roster first')
-  const working = { assignments: [], students: workingStudents(s), presenters: [] }
   const fresh: TradeProposal[] = []
   for (const moves of trades.slice(0, 100)) {
-    if (moves.length < 2 || moves.length > 6 || new Set(moves.map((m) => m.memberId)).size !== moves.length) throw new OpError(400, 'A trade is between 2–6 different people')
-    if (!tradeFits(working, moves)) throw new OpError(409, 'A suggested trade no longer fits the roster; suggest again')
-    fresh.push({ id: newId(), moves: moves.map((m) => ({ memberId: m.memberId, from: { ...m.from }, to: { ...m.to } })), agreed: [], status: 'suggested', createdAt: Date.now() })
+    if (!validMoves(moves, 6)) throw new OpError(400, 'A trade is between 2–6 different people')
+    if (!fitsNowOrPlanned(s, moves)) throw new OpError(409, 'A suggested trade no longer fits the roster; suggest again')
+    fresh.push({ id: newId(), moves: copyMoves(moves), agreed: [], status: 'suggested', createdAt: Date.now() })
   }
-  const kept = (s.trades ?? []).filter((x) => x.status !== 'suggested')
+  const kept = (s.trades ?? []).filter((x) => x.status !== 'suggested' || x.by)
   s.trades = [...kept, ...fresh].slice(-300)
   return fresh
+}
+
+/** The same trade: the same people giving and taking the same shifts. */
+export const sameMoves = (a: TradeProposal['moves'], b: TradeProposal['moves']) => {
+  const key = (ms: TradeProposal['moves']) =>
+    ms
+      .map((m) => `${m.memberId}>${m.from.date}|${m.from.shiftId}|${m.from.requirementId ?? ''}>${m.to.date}|${m.to.shiftId}|${m.to.requirementId ?? ''}`)
+      .sort()
+      .join(';')
+  return key(a) === key(b)
+}
+
+/**
+ * Anyone in a trade (or a host) proposes it, e.g. one the trade finder found: it goes to the others in it, who agree
+ * or say no, and a host approves it like any other. The person proposing has agreed already.
+ */
+export function proposeTrade(s: PublicSession, actor: Actor, moves: TradeProposal['moves']): TradeProposal {
+  if (!s.config.baseline) throw new OpError(409, 'Trades are for a premade roster')
+  const mine = Boolean(actor.memberId && moves.some((m) => m.memberId === actor.memberId))
+  if (!mine && !actor.isHost) throw new OpError(403, 'You can only propose trades you’re in')
+  if (!validMoves(moves, 3)) throw new OpError(400, 'A trade is between 2–3 different people')
+  if (!fitsNowOrPlanned(s, moves)) throw new OpError(409, 'This trade no longer fits the roster')
+  const live = (s.trades ?? []).filter((x) => x.status === 'suggested' || x.status === 'agreed')
+  const same = live.find((x) => sameMoves(x.moves, moves))
+  const by = actor.memberId && mine ? actor.memberId : 'host'
+  if (!same && live.filter((x) => x.by === by).length >= 30) throw new OpError(429, 'Too many open proposals; wait for answers first')
+  const tr = same ?? { id: newId(), moves: copyMoves(moves), agreed: [], status: 'suggested' as const, by, createdAt: Date.now() }
+  if (mine) tr.agreed = [...new Set([...tr.agreed, actor.memberId!])]
+  tr.status = tr.moves.every((m) => tr.agreed.includes(m.memberId)) ? 'agreed' : 'suggested'
+  if (!same) s.trades = [...(s.trades ?? []), tr].slice(-300)
+  return tr
 }
 
 export type TradeAction = 'agree' | 'unagree' | 'decline' | 'approve'

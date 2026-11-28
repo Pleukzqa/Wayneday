@@ -3,7 +3,7 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import express, { type Request, type Response, type NextFunction } from 'express'
 import { isDate } from '../src/shared/dates.ts'
-import { actOnSwap, actOnTrade, suggestTrades, type TradeAction, addConcern, addNote, createJoin, removeConcern, removeReply, replyConcern, resolveConcern, visibleConcerns, voteConcern, decideJoin, OpError, readNote, removeArrangement, removeNote, requestSwap, saveArrangement, saveFeedback, saveResponse, visibleFeedback, visibleNotes, visibleResponses, visibleChanges, type SwapAction } from '../src/shared/ops.ts'
+import { actOnSwap, actOnTrade, proposeTrade, suggestTrades, type TradeAction, addConcern, addNote, createJoin, removeConcern, removeReply, replyConcern, resolveConcern, visibleConcerns, voteConcern, decideJoin, OpError, readNote, removeArrangement, removeNote, requestSwap, saveArrangement, saveFeedback, saveResponse, visibleFeedback, visibleNotes, visibleResponses, visibleChanges, type SwapAction } from '../src/shared/ops.ts'
 import {
   ANY_SHIFT,
   DEFAULT_STUDENTS,
@@ -323,6 +323,7 @@ function cleanResponse(raw: unknown): MemberResponse {
   const r = (raw ?? {}) as Record<string, unknown>
   return {
     preference: r.preference === 'dense' ? 'dense' : 'distributed',
+    ...(r.spread === true && r.preference !== 'dense' ? { spread: true } : {}),
     minInterval: int(r.minInterval, 0, 60, 2),
     unavailable: [...new Set(arr(r.unavailable, 400).filter(isDate))],
     locks: arr(r.locks, 200)
@@ -911,6 +912,19 @@ export function createApi(opts: ApiOptions) {
       )
       return mutate(req, code(req), (s, me) => {
         suggestTrades(s, me, trades)
+      })
+    }),
+  )
+
+  router.post(
+    '/sessions/:code/propose-trade',
+    handle((req) => {
+      const moves = arr((req.body as { moves?: unknown })?.moves, 3).map((m) => {
+        const o = (m ?? {}) as Record<string, unknown>
+        return { memberId: str(o.memberId, 40), from: spot(o.from), to: spot(o.to) }
+      })
+      return mutate(req, code(req), (s, me) => {
+        proposeTrade(s, me, moves)
       })
     }),
   )

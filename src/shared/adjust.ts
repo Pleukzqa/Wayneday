@@ -147,35 +147,55 @@ export function personalWeights(config: SessionConfig, r: MemberResponse | undef
   return w
 }
 
+/** A person's own wishes on the shifts they'd hold, before weighing: what `personCost` adds up. */
+export interface WishParts {
+  /** ✕ shifts × UNAVAILABLE_COST (a rule, counted in full). */
+  hard: number
+  /** Marked shifts by level (DAY_COST), ✕ included. */
+  days: number
+  /** Shifts they asked to trade in that they hold (not the school's). */
+  wanted: number
+  exams: number
+  /** Shifts that aren't the school's, not wanted or offered. */
+  keep: number
+  spacing: number
+  pattern: number
+  doctors: number
+}
+
 /**
- * Ways to change `start` (by default the school's roster) with as few trades as possible: the first that meets every
- * ✕ and !!! it can, then also every !!, then the best overall. Places never change, only who is in them.
+ * Everything trading on a roster needs: the student places as they stand (cells, who holds each), what each person
+ * asked for and how much it counts, and who may take which shift. Used to find the fewest trades (adjustRoster) and
+ * the trades for one shift (findTradesFor).
  */
-export function adjustRoster(
+export function tradeModel(
   config: SessionConfig,
   responses: Record<string, MemberResponse>,
-  start: { students: StudentAssignment[]; pinned?: string[] },
-  settings: AdjustSettings,
-): AdjustOption[] {
+  students: StudentAssignment[],
+  settings: { likeForLike: boolean; from?: string; pinned?: string[] },
+) {
   const studs = config.members.filter((m) => m.type === 'student')
-  const P = studs.length
   const pIndex = new Map(studs.map((m, i) => [m.id, i]))
-  const baseline = config.baseline?.students ?? start.students
+  const baseline = config.baseline?.students ?? students
   const from = settings.from ?? ''
-  const pinned = new Set(start.pinned ?? [])
+  const pinned = new Set(settings.pinned ?? [])
   const resp = studs.map((m) => studentResponse(config, responses, m.id))
   const own = studs.map((m) => {
     const w = personalWeights(config, responses[m.id])
-    // Grouped (e.g. two shifts back to back): they asked for it, so it counts.
-    if (responses[m.id]?.preference === 'dense') w.pattern = CRAM_WEIGHT * personalMultipliers(config, responses[m.id]).pattern
+    const mul = personalMultipliers(config, responses[m.id])
+    // Grouped (e.g. two shifts back to back) or spread out: they asked for it, so it counts.
+    if (responses[m.id]?.preference === 'dense') w.pattern = CRAM_WEIGHT * mul.pattern
+    else if (responses[m.id]?.spread) {
+      w.pattern = CRAM_WEIGHT * mul.pattern
+      w.spacing *= 2
+    }
     return w
   })
   const duty = dutyOf(config)
   const period = dayDiff(config.startDate, config.endDate) + 1
-  const host = hostWeights(config)
 
   // The cells: every student place as it stands; only their owners change.
-  const cells: Cell[] = start.students.map((x, i) => {
+  const cells: Cell[] = students.map((x, i) => {
     const shift = config.shifts.find((s) => s.id === x.shiftId)
     const span = shift ? shiftSpan(shift) : { start: 0, end: 0 }
     const day = dayDiff(config.startDate, x.date)
@@ -198,7 +218,7 @@ export function adjustRoster(
       tradable: Boolean(shift) && !clash && x.date >= from && !pinned.has(lockKey.student(x)) && shiftRuns(config, shift!, x.date),
     }
   })
-  const owner = start.students.map((x) => pIndex.get(x.memberId) ?? -1)
+  const owner = students.map((x) => pIndex.get(x.memberId) ?? -1)
   // What each person had in the school's roster, by place.
   const basePlaces = studs.map(() => new Map<string, number>())
   for (const x of baseline) {
@@ -215,36 +235,32 @@ export function adjustRoster(
   }
   const locked = resp.map((r) => new Set(r.locks.map((l) => `${l.date}|${l.shiftId}`)))
 
-  /** The cells each person holds now. */
-  const mine = () => {
+  /** The cells each person holds, for an owner per cell. */
+  const mine = (own: number[]) => {
     const out: number[][] = studs.map(() => [])
-    owner.forEach((p, ci) => p >= 0 && out[p].push(ci))
+    own.forEach((p, ci) => p >= 0 && out[p].push(ci))
     return out
   }
-  let held = mine()
-
 
   /**
-   * One person's own cost from the cells they'd hold: their days off, exams, spacing, pattern and the residents/staff
-   * they meet, and every shift of theirs that isn't the school's (changing as little as possible counts for everyone
-   * alike, whatever their order).
+   * One person's wishes on the cells they'd hold: their days off, exams, spacing, pattern and the residents/staff
+   * they meet, and every shift of theirs that isn't the school's.
    */
-  const personCost = (p: number, list: number[]) => {
-    const w = own[p]
+  const parts = (p: number, list: number[]): WishParts => {
     let days = 0
     let wanted = 0
     let exams = 0
     let keep = 0
-    let pts = 0
     let doctors = 0
+    let hard = 0
     const seen = new Set<string>()
     const left = new Map(basePlaces[p])
     for (const ci of list) {
       const c = cells[ci]
       const lv = levelOf(p, ci)
       days += lv < 0 ? UNAVAILABLE_COST : DAY_COST[lv]
+      if (lv < 0) hard += UNAVAILABLE_COST
       exams += c.examPts
-      pts += c.pts
       for (const d of c.workers) {
         if (seen.has(d)) doctors++
         seen.add(d)
@@ -267,18 +283,90 @@ export function adjustRoster(
       if (resp[p].preference === 'dense') pattern = ds.filter((_, i) => gaps[i - 1] !== resp[p].minInterval && gaps[i] !== resp[p].minInterval).length * PATTERN_COST
       else pattern = gaps.filter((g) => g > (2 * period) / ds.length).length * PATTERN_COST
     }
-    // ✕ is a rule, not a preference: it counts in full whatever their order.
-    const hard = list.reduce((n, ci) => n + (levelOf(p, ci) < 0 ? UNAVAILABLE_COST : 0), 0)
+    return { hard, days, wanted, exams, keep, spacing, pattern, doctors }
+  }
+  /** What a person's wishes cost, weighed by their own order (✕ is a rule: it counts in full whatever their order). */
+  const weigh = (p: number, x: WishParts, withKeep = true) => {
+    const w = own[p]
     return (
-      hard +
-      w.days * (days - hard - WANT_GAIN * wanted) +
-      w.exams * exams +
-      keep +
-      w.spacing * spacing +
-      w.pattern * pattern +
-      w.doctors * doctors * REPEAT_COST
+      x.hard + w.days * (x.days - x.hard - WANT_GAIN * x.wanted) + w.exams * x.exams + (withKeep ? x.keep : 0) + w.spacing * x.spacing + w.pattern * x.pattern + w.doctors * x.doctors * REPEAT_COST
     )
   }
+  const personCost = (p: number, list: number[]) => weigh(p, parts(p, list))
+
+  // Whether each person may ever hold each cell (their ✕ days, places and busy times), worked out once.
+  const mayHold = studs.map((m, p) => cells.map((c) => !cantWork(resp[p], c.date, c.shiftId) && coversJob(m, c.jobId, c.date) && !busyOnShift(config, m, c.shiftId, c.date)))
+  /** May person p take cell `to`, giving up cell `give` (and holding `list` otherwise)? */
+  const canTake = (p: number, to: number, give: number, list: number[]) => {
+    const c = cells[to]
+    if (!mayHold[p][to]) return false
+    const g = cells[give]
+    if (locked[p].has(`${g.date}|${g.shiftId}`) && !(g.date === c.date && g.shiftId === c.shiftId)) return false
+    if (settings.likeForLike && g.kind !== c.kind) return false
+    const gap = resp[p].minInterval
+    for (const ci of list) {
+      if (ci === give) continue
+      const o = cells[ci]
+      if (o.startMin < c.endMin && c.startMin < o.endMin) return false
+      if (Math.abs(o.day - c.day) < gap) return false
+    }
+    return true
+  }
+  const nameOf = (p: number) => studs[p].name
+  const shiftLabel = (ci: number) => `${shortDate(cells[ci].date)} ${config.shifts.find((s) => s.id === cells[ci].shiftId)?.name ?? ''}`.trim()
+  /** Why person p can't take cell `to` for `give` (the same checks as canTake, in words), or null when they can. */
+  const whyNot = (p: number, to: number, give: number, list: number[]): string | null => {
+    const c = cells[to]
+    const m = studs[p]
+    const name = nameOf(p)
+    if (cantWork(resp[p], c.date, c.shiftId)) return t('{name} can’t work {shift} (✕)', { name, shift: shiftLabel(to) })
+    if (!coversJob(m, c.jobId, c.date)) return t('{name} doesn’t work at {place}', { name, place: config.jobs.find((j) => j.id === c.jobId)?.name ?? '' })
+    const busy = busyOnShift(config, m, c.shiftId, c.date)
+    if (busy) return t('{name} has {what} then', { name, what: busy.label || t('class') })
+    const g = cells[give]
+    if (locked[p].has(`${g.date}|${g.shiftId}`) && !(g.date === c.date && g.shiftId === c.shiftId)) return t('{name} wants to keep {shift} 🔒', { name, shift: shiftLabel(give) })
+    if (settings.likeForLike && g.kind !== c.kind) return t('Different kinds of shift: the host allows only like-for-like trades (same place, daytime or out of hours)')
+    const gap = resp[p].minInterval
+    for (const ci of list) {
+      if (ci === give) continue
+      const o = cells[ci]
+      if (o.startMin < c.endMin && c.startMin < o.endMin) return t('It overlaps {name}’s {shift}', { name, shift: shiftLabel(ci) })
+      if (Math.abs(o.day - c.day) < gap) return t('Too close to {name}’s {shift}', { name, shift: shiftLabel(ci) })
+    }
+    return null
+  }
+  /** Why a cell can't change hands at all, or null. */
+  const fixedWhy = (ci: number): string | null => {
+    const c = cells[ci]
+    if (c.tradable) return null
+    const e = examClash(config, c.shiftId, c.date)
+    if (e) return t('It clashes with {exam}: only the school can move it', { exam: e.name })
+    if (c.date < from) return t('It’s too soon to trade')
+    return t('A host has locked it 📌')
+  }
+  const asAssignment = (ci: number, p: number): StudentAssignment => {
+    const c = cells[ci]
+    return { date: c.date, shiftId: c.shiftId, ...(c.requirementId !== undefined ? { requirementId: c.requirementId } : {}), memberId: studs[p].id }
+  }
+  return { studs, pIndex, resp, own, cells, owner, mine, levelOf, wants, parts, weigh, personCost, canTake, whyNot, fixedWhy, asAssignment, period }
+}
+
+/**
+ * Ways to change `start` (by default the school's roster) with as few trades as possible: the first that meets every
+ * ✕ and !!! it can, then also every !!, then the best overall. Places never change, only who is in them.
+ */
+export function adjustRoster(
+  config: SessionConfig,
+  responses: Record<string, MemberResponse>,
+  start: { students: StudentAssignment[]; pinned?: string[] },
+  settings: AdjustSettings,
+): AdjustOption[] {
+  const model = tradeModel(config, responses, start.students, { likeForLike: settings.likeForLike, from: settings.from, pinned: start.pinned })
+  const { studs, cells, owner, levelOf, personCost, canTake, asAssignment } = model
+  const P = studs.length
+  const host = hostWeights(config)
+  const mine = () => model.mine(owner)
+  let held = mine()
 
   const totals = (lists: number[][]) => {
     const pts = lists.map((l) => l.reduce((n, ci) => n + cells[ci].pts, 0))
@@ -299,25 +387,6 @@ export function adjustRoster(
   /** Everything weighed together (trades are counted as they're made). */
   const costNow = () => host.requests * sum(personal) + globalCost(vectors)
 
-  /** May person p take cell `to`, giving up cell `give` (and holding `list` otherwise)? */
-  // Whether each person may ever hold each cell (their ✕ days, places and busy times), worked out once.
-  const mayHold = studs.map((m, p) => cells.map((c) => !cantWork(resp[p], c.date, c.shiftId) && coversJob(m, c.jobId, c.date) && !busyOnShift(config, m, c.shiftId, c.date)))
-  const canTake = (p: number, to: number, give: number, list: number[]) => {
-    const c = cells[to]
-    if (!mayHold[p][to]) return false
-    const g = cells[give]
-    if (locked[p].has(`${g.date}|${g.shiftId}`) && !(g.date === c.date && g.shiftId === c.shiftId)) return false
-    if (settings.likeForLike && g.kind !== c.kind) return false
-    const gap = resp[p].minInterval
-    for (const ci of list) {
-      if (ci === give) continue
-      const o = cells[ci]
-      if (o.startMin < c.endMin && c.startMin < o.endMin) return false
-      if (Math.abs(o.day - c.day) < gap) return false
-    }
-    return true
-  }
-
   const states: { trades: Trade[]; owner: number[] }[] = [{ trades: [], owner: [...owner] }]
   const trades: Trade[] = []
   let current = costNow()
@@ -336,10 +405,6 @@ export function adjustRoster(
     })
     held = mine()
     trades.push({ moves })
-  }
-  const asAssignment = (ci: number, p: number): StudentAssignment => {
-    const c = cells[ci]
-    return { date: c.date, shiftId: c.shiftId, ...(c.requirementId !== undefined ? { requirementId: c.requirementId } : {}), memberId: studs[p].id }
   }
   /** The cost after moving owners round a cycle, without making the move: only the people in it are worked out again. */
   const costAfter = (cycle: number[]) => {
@@ -441,6 +506,144 @@ export function adjustRoster(
   if (important.s.trades.length) add(important, t('Also every !! that can be met'))
   if (last.s.trades.length) add(last, t('Best overall, by your order of what matters'))
   return out
+}
+
+/** How a trade sits with one person in it, from their own answers. */
+export interface TradeFit {
+  memberId: string
+  /** good: it gives them something they asked for; ok: nothing in their answers against it; against: it goes against them. */
+  fit: 'good' | 'ok' | 'against'
+  /** In words: "frees their !! shift", "they marked it !", "the day after another of their shifts"… */
+  reasons: string[]
+}
+
+/** One trade Wayneday suggests for a shift: the moves (2 people swapping, or 3 passing round) and how each person sees it. */
+export interface TradeIdea {
+  moves: Trade['moves']
+  fits: TradeFit[]
+  /** Lower is better: what it costs everyone in it, by their own answers. */
+  score: number
+}
+
+export interface TradeSearch {
+  /** Why the shift can't be traded at all (an exam clash, a host's 📌, too soon), else undefined. */
+  stuck?: string
+  /** The best trades, those that suit everyone first. */
+  ideas: TradeIdea[]
+  /** With a shift asked for: each person on it, and whether a straight swap with them works (and why not). */
+  asked?: { memberId: string; why?: string; idea?: TradeIdea }[]
+}
+
+/**
+ * Trades for one shift someone wants to give up, on the roster as it stands: straight swaps that suit the other
+ * person, or three-way trades when no swap does. With `want` (a date and shift they'd like instead), only trades that
+ * get them that shift: a swap with someone on it if it suits them, else a three-way one.
+ */
+export function findTradesFor(
+  config: SessionConfig,
+  responses: Record<string, MemberResponse>,
+  students: StudentAssignment[],
+  memberId: string,
+  give: StudentAssignment,
+  want?: { date: string; shiftId: string },
+  opts: { from?: string; pinned?: string[]; most?: number } = {},
+): TradeSearch {
+  const model = tradeModel(config, responses, students, { likeForLike: !config.anyKind, from: opts.from, pinned: opts.pinned })
+  const { studs, cells, owner, levelOf, wants, parts, weigh, canTake, whyNot, fixedWhy, asAssignment, resp } = model
+  const most = opts.most ?? 6
+  const me = model.pIndex.get(memberId)
+  const a = cells.findIndex((c, i) => owner[i] === me && placeKey(c) === placeKey(give))
+  if (me === undefined || a < 0) return { stuck: t('That shift isn’t yours any more'), ideas: [] }
+  const stuck = fixedWhy(a)
+  if (stuck) return { stuck, ideas: [] }
+  const held = model.mine(owner)
+  const mark = (lv: number) => (lv < 0 ? '✕' : '!'.repeat(lv))
+
+  /** How a person sees giving `gave` and taking `took`. */
+  const fitOf = (p: number, gave: number, took: number): { fit: TradeFit; cost: number } => {
+    const before = parts(p, held[p])
+    const list = [...held[p].filter((ci) => ci !== gave), took]
+    const after = parts(p, list)
+    const cost = weigh(p, after, false) - weigh(p, before, false)
+    const good: string[] = []
+    const bad: string[] = []
+    const notes: string[] = []
+    const lvGive = levelOf(p, gave)
+    if (lvGive) good.push(t('frees a {mark} shift', { mark: mark(lvGive) }))
+    const lvTake = levelOf(p, took)
+    if (lvTake > 0) bad.push(t('marked {shift} {mark}', { shift: shortDate(cells[took].date), mark: mark(lvTake) }))
+    if (wants[p].has(`${cells[took].date}|${cells[took].shiftId}`)) good.push(t('a shift they wanted'))
+    const shape = model.own[p].spacing * (after.spacing - before.spacing) + model.own[p].pattern * (after.pattern - before.pattern)
+    const asked = resp[p].preference === 'dense' || Boolean(responses[studs[p].id]?.spread)
+    if (shape < -1e-9 && asked) good.push(resp[p].preference === 'dense' ? t('groups their shifts, as they asked') : t('spreads their shifts out, as they asked'))
+    else if (shape > 1e-9 && asked) bad.push(resp[p].preference === 'dense' ? t('breaks up their grouped shifts') : t('less spread out than they asked'))
+    else if (after.spacing > before.spacing) notes.push(t('the day before or after another of their shifts'))
+    if (after.exams - before.exams > 0.4) notes.push(t('closer to an exam'))
+    else if (before.exams - after.exams > 0.4) good.push(t('further from an exam'))
+    const sameDay = list.some((ci) => ci !== took && cells[ci].date === cells[took].date)
+    if (sameDay && shape >= 0) notes.push(t('two shifts in one day'))
+    const fit: TradeFit['fit'] = bad.length ? 'against' : good.length && cost < 0 ? 'good' : 'ok'
+    return { fit: { memberId: studs[p].id, fit, reasons: [...good, ...bad, ...notes] }, cost }
+  }
+  /** A cycle of cells: the owner of each takes the next; the last takes the first. */
+  const ideaOf = (cycle: number[]): TradeIdea => {
+    const owners = cycle.map((ci) => owner[ci])
+    const moves = cycle.map((ci, k) => ({ memberId: studs[owners[k]].id, from: asAssignment(ci, owners[k]), to: asAssignment(cycle[(k + 1) % cycle.length], owners[k]) }))
+    const each = cycle.map((ci, k) => fitOf(owners[k], ci, cycle[(k + 1) % cycle.length]))
+    const against = each.filter((x, k) => k > 0 && x.fit.fit === 'against').length
+    // Others' wishes count a little more than the asker's own; going against someone counts most; three-way costs more.
+    const score = each.reduce((n, x, k) => n + (k ? 1.2 : 1) * x.cost, 0) + against * 20 + (cycle.length - 2) * 3
+    return { moves, fits: each.map((x) => x.fit), score }
+  }
+  const suits = (x: TradeIdea) => x.fits.slice(1).every((f) => f.fit !== 'against')
+  const sameSpot = (x: number, y: number) => cells[x].date === cells[y].date && cells[x].shiftId === cells[y].shiftId
+  // Shifts others hold that could change hands.
+  const others = cells.map((_, i) => i).filter((i) => cells[i].tradable && owner[i] >= 0 && owner[i] !== me && !sameSpot(i, a))
+  /** The first (best) idea with each set of people. */
+  const onePer = (xs: TradeIdea[]) => {
+    const seen = new Set<string>()
+    return xs.filter((x) => {
+      const k = x.moves.map((m) => m.memberId).join()
+      if (seen.has(k)) return false
+      seen.add(k)
+      return true
+    })
+  }
+  const byScore = (x: TradeIdea, y: TradeIdea) => Number(!suits(x)) - Number(!suits(y)) || x.score - y.score
+
+  /** Three-way trades: I take one of `targets` (from q), q takes c (from r), r takes my shift. */
+  const threeWay = (targets: number[], keep: number) => {
+    // Who could take my shift, for which of theirs: the same whatever I take.
+    const takers = others.filter((c) => canTake(owner[c], a, c, held[owner[c]]))
+    const out: TradeIdea[] = []
+    for (const b of targets) {
+      const q = owner[b]
+      if (!canTake(me, b, a, held[me])) continue
+      for (const c of takers) {
+        const r = owner[c]
+        if (r === q || sameSpot(c, b) || !canTake(q, c, b, held[q])) continue
+        out.push(ideaOf([a, b, c]))
+      }
+    }
+    return onePer(out.sort(byScore)).slice(0, keep)
+  }
+
+  if (want) {
+    const targets = others.filter((i) => cells[i].date === want.date && cells[i].shiftId === want.shiftId)
+    const asked = targets.map((b): NonNullable<TradeSearch['asked']>[number] => {
+      const q = owner[b]
+      const why = whyNot(me, b, a, held[me]) ?? whyNot(q, a, b, held[q]) ?? undefined
+      return { memberId: studs[q].id, ...(why ? { why } : { idea: ideaOf([a, b]) }) }
+    })
+    const direct = asked.flatMap((x) => (x.idea ? [x.idea] : [])).sort(byScore)
+    const ideas = direct.some(suits) ? direct : [...threeWay(targets, 3), ...direct]
+    return { ideas: ideas.sort(byScore).slice(0, most), asked }
+  }
+  // The best swap with each person (more with the same person would only crowd the list).
+  const swaps = onePer(others.filter((b) => canTake(me, b, a, held[me]) && canTake(owner[b], a, b, held[owner[b]])).map((b) => ideaOf([a, b])).sort(byScore))
+  const good = swaps.filter(suits)
+  const ideas = good.length >= 3 ? good.slice(0, most) : onePer([...good, ...threeWay(others, 3), ...swaps.filter((x) => !suits(x))].sort(byScore)).slice(0, most)
+  return { ideas }
 }
 
 /** How a roster differs from another (e.g. the school's): who left and who joined each place. */

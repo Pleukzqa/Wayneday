@@ -196,3 +196,95 @@ test('everyone answers and trades on the school’s roster in Setup (with approv
   assert.ok(workingStudents(s).some((x) => x.memberId === p.memberId && x.date === d.date && x.shiftId === d.shiftId))
   assert.equal(s.schedule, null, 'nothing was published')
 })
+
+test('trade finder: for a shift someone gives up, the swap that suits the other person comes first, with why', async () => {
+  const { findTradesFor } = await import('./adjust.ts')
+  const s = school()
+  s.config.anyKind = true
+  const base = s.config.baseline!.students
+  const me = s.config.members[0].id
+  const give = base.find((x) => x.memberId === me)!
+  // With nobody's answers: swaps that nobody minds.
+  const plain = findTradesFor(s.config, {}, base, me, give)
+  assert.equal(plain.stuck, undefined)
+  assert.ok(plain.ideas.length > 0)
+  assert.ok(plain.ideas.every((x) => x.moves[0].memberId === me && x.moves[0].from.date === give.date))
+  // Someone who can take it wants it, and would rather trade out a shift of theirs: they come first.
+  const pick = plain.ideas.find((x) => x.moves.length === 2)!
+  const other = pick.moves[1]
+  const answers = {
+    [me]: setMark(resp({}), give.date, give.shiftId, 2),
+    [other.memberId]: setMark(resp({ wants: [{ date: give.date, shiftId: give.shiftId }] }), other.from.date, other.from.shiftId, 2),
+  }
+  const found = findTradesFor(s.config, answers, base, me, give)
+  const top = found.ideas[0]
+  assert.equal(top.moves.length, 2)
+  assert.equal(top.moves[1].memberId, other.memberId)
+  assert.equal(top.fits[1].fit, 'good')
+  assert.ok(top.fits[1].reasons.includes('a shift they wanted'), top.fits[1].reasons.join())
+  assert.ok(top.fits[1].reasons.includes('frees a !! shift'))
+  assert.ok(top.fits[0].reasons.includes('frees a !! shift'), 'and for me')
+})
+
+test('trade finder: the shift I’d like instead — a straight swap against their answers, so a three-way trade', async () => {
+  const { findTradesFor } = await import('./adjust.ts')
+  const s = school()
+  s.config.anyKind = true
+  const base = s.config.baseline!.students
+  const me = s.config.members[0].id
+  const give = base.find((x) => x.memberId === me)!
+  const pick = findTradesFor(s.config, {}, base, me, give).ideas.find((x) => x.moves.length === 2)!
+  const want = pick.moves[0].to
+  const holder = pick.moves[1].memberId
+  // Everyone on it really doesn’t want my shift.
+  const onIt = base.filter((x) => x.date === want.date && x.shiftId === want.shiftId).map((x) => x.memberId)
+  const answers = Object.fromEntries(onIt.map((id) => [id, setMark(resp({}), give.date, give.shiftId, 3)]))
+  const found = findTradesFor(s.config, answers, base, me, give, { date: want.date, shiftId: want.shiftId })
+  const asked = found.asked!.find((x) => x.memberId === holder)!
+  assert.equal(asked.idea?.fits[1].fit, 'against')
+  assert.ok(asked.idea?.fits[1].reasons.some((r) => r.includes('!!!')))
+  const three = found.ideas[0]
+  assert.equal(three.moves.length, 3, 'a three-way trade comes first')
+  assert.ok(three.fits.slice(1).every((f) => f.fit !== 'against'))
+  assert.equal(three.moves[0].to.date, want.date, 'I still get the shift I asked for')
+  assert.equal(three.moves[1].memberId, holder)
+  assert.notEqual(three.moves[1].to.date, give.date, 'they don’t get my shift')
+  // Someone who can't work my shift at all is told why.
+  const cant = { [holder]: setMark(resp({}), give.date, give.shiftId, 4) }
+  const why = findTradesFor(s.config, cant, base, me, give, { date: want.date, shiftId: want.shiftId }).asked!.find((x) => x.memberId === holder)!
+  assert.match(why.why ?? '', /✕/)
+})
+
+test('proposing a trade: the person proposing has agreed, the others answer, a host approves; Wayneday’s resend keeps it', async () => {
+  const { findTradesFor } = await import('./adjust.ts')
+  const { proposeTrade } = await import('./ops.ts')
+  const s = school()
+  s.config.anyKind = true
+  const base = s.config.baseline!.students
+  const me = s.config.members[0].id
+  const idea = findTradesFor(s.config, {}, base, me, base.find((x) => x.memberId === me)!).ideas.find((x) => x.moves.length === 2)!
+  const other = idea.moves[1].memberId
+  const outsider = s.config.members.find((m) => m.id !== me && m.id !== other)!.id
+  assert.throws(() => proposeTrade(s, as(outsider), idea.moves), OpError, 'only someone in it')
+  const tr = proposeTrade(s, as(me), idea.moves)
+  assert.deepEqual(tr.agreed, [me])
+  assert.equal(tr.status, 'suggested')
+  assert.equal(tr.by, me)
+  assert.equal(proposeTrade(s, as(me), idea.moves).id, tr.id, 'the same trade twice is one')
+  suggestTrades(s, host, [])
+  assert.ok(s.trades!.includes(tr), 'a resend of Wayneday’s suggestions keeps proposals')
+  actOnTrade(s, as(other), tr.id, 'agree')
+  assert.equal(tr.status, 'agreed')
+  actOnTrade(s, host, tr.id, 'approve')
+  assert.equal(tr.status, 'done')
+})
+
+test('spread out: with a premade roster it counts only for someone who chose it', async () => {
+  const { tradeModel } = await import('./adjust.ts')
+  const s = school()
+  const [a, b] = s.config.members
+  const m = tradeModel(s.config, { [a.id]: resp({ spread: true }), [b.id]: resp({}) }, s.config.baseline!.students, { likeForLike: true })
+  assert.ok(m.own[0].pattern > 0)
+  assert.equal(m.own[1].pattern, 0)
+  assert.ok(m.own[0].spacing > m.own[1].spacing)
+})

@@ -1,19 +1,19 @@
 // Setup: start from a roster someone else made (the school's), and what matters most when changing it.
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { examNear, shiftsOn } from '../shared/calendar.ts'
 import { changeableFrom, dateRange, shortDate } from '../shared/dates.ts'
 import { t } from '../shared/i18n.ts'
 import { configFromImport, gridFromText, importCounts, importDays, readRosterGrid, setBaseline, type Grid, type ImportedRoster, type ValueKind } from '../shared/importRoster.ts'
 import { placeKey } from '../shared/students.ts'
 import { personalOrder } from '../shared/priorities.ts'
-import { needsSchool, rosterDiff, tradeLines, tradesBetween, type AdjustOption, type Trade } from '../shared/adjust.ts'
+import { findTradesFor, needsSchool, rosterDiff, tradeLines, tradesBetween, type AdjustOption, type Trade, type TradeFit } from '../shared/adjust.ts'
 import { importAiResult } from '../shared/ai.ts'
 import { api } from '../api.ts'
-import { workingStudents, type TradeAction } from '../shared/ops.ts'
+import { plannedStudents, sameMoves, workingStudents, type TradeAction } from '../shared/ops.ts'
 import type { SessionProps } from './props.ts'
 import { adjustInBackground } from '../runSolver.ts'
 import { exportSchoolXlsx } from '../export.ts'
-import { CANT, fullOrder, HOST_PRIORITIES, PERSONAL_PRIORITIES, markOn, setMark, type TradeProposal, type HostPriority, type MarkLevel, type MemberResponse, type PersonalPriority, type SessionConfig, type StudentAssignment } from '../shared/types.ts'
+import { CANT, DEFAULT_RESPONSE, fullOrder, HOST_PRIORITIES, PERSONAL_PRIORITIES, markOn, setMark, type TradeProposal, type HostPriority, type MarkLevel, type MemberResponse, type PersonalPriority, type SessionConfig, type StudentAssignment } from '../shared/types.ts'
 
 type Edit = (fn: (c: SessionConfig) => SessionConfig) => void
 
@@ -342,7 +342,14 @@ export function MySchoolShifts({
       const list = (x.wants ?? []).filter((w) => `${w.date}|${w.shiftId}` !== k)
       return { ...x, wants: wants.has(k) ? list : [...list, { date, shiftId }] }
     })
-  const crammed = r.minInterval === 0 && r.preference === 'dense'
+  // How they'd like their shifts: grouped (two back to back in a day is fine), either way, or spread out.
+  const shape = r.preference === 'dense' ? 'grouped' : r.spread ? 'spread' : 'either'
+  const setShape = (v: typeof shape) =>
+    set((x) => {
+      const { spread: _, ...rest } = x
+      if (v === 'grouped') return { ...rest, preference: 'dense' as const, minInterval: 0 }
+      return { ...rest, preference: 'distributed' as const, minInterval: x.preference === 'dense' ? DEFAULT_RESPONSE.minInterval : x.minInterval, ...(v === 'spread' ? { spread: true } : {}) }
+    })
   return (
     <section className="card">
       <h2>🔁 {t('My shifts and trades')}</h2>
@@ -392,36 +399,57 @@ export function MySchoolShifts({
             </div>
           ))}
       </div>
-      <label className="check">
-        <input
-          type="checkbox"
-          disabled={!editable}
-          checked={crammed}
-          onChange={(e) => set((x) => ({ ...x, ...(e.target.checked ? { minInterval: 0, preference: 'dense' as const } : { minInterval: 2, preference: 'distributed' as const }) }))}
-        />
-        🧱 {t('Cram my shifts together — two back to back in one day (e.g. 08–16 then 16–24) is fine')}
-      </label>
+      <h3>🧩 {t('My shifts together or apart')}</h3>
+      <div className="segmented small" role="radiogroup" aria-label={t('My shifts together or apart')}>
+        {(
+          [
+            ['grouped', `🧱 ${t('Grouped')}`, t('Two back to back in one day (e.g. 08–16 then 16–24) is fine; more days off in a row')],
+            ['either', `⚖️ ${t('Either way')}`, t('Only what I marked above counts')],
+            ['spread', `🌤️ ${t('Spread out')}`, t('Evenly across the rotation, not on days next to each other')],
+          ] as const
+        ).map(([v, label, hint]) => (
+          <button key={v} type="button" role="radio" aria-checked={shape === v} className={shape === v ? 'on' : ''} title={hint} disabled={!editable} onClick={() => setShape(v)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <p className="muted small">
+        {shape === 'grouped'
+          ? t('Two back to back in one day (e.g. 08–16 then 16–24) is fine; more days off in a row')
+          : shape === 'spread'
+            ? t('Evenly across the rotation, not on days next to each other')
+            : t('Only what I marked above counts')}
+      </p>
     </section>
   )
 }
 
-/** Host, Roster tab: the school's roster as it is, and the fewest-trade ways to change it. */
+/**
+ * Host, Roster tab: make the roster. Wayneday starts from the roster as it stands (the school's with approved and
+ * agreed trades) and finds the fewest trades that meet everyone's trade-outs, trade-ins, keeps and grouped or
+ * spread-out shifts; the host looks at it on screen, then sends the trades to the people in them.
+ */
 export function SchoolOptions({
-  config,
-  responses,
+  code,
+  session,
+  mutate,
   pickedName,
   onPick,
-}: {
-  config: SessionConfig
-  responses: Record<string, MemberResponse>
+}: Pick<SessionProps, 'code' | 'session' | 'mutate'> & {
   pickedName?: string
   onPick: (students: StudentAssignment[], name: string) => void
 }) {
-  const [options, setOptions] = useState<AdjustOption[] | null>(null)
-  const [running, setRunning] = useState(false)
+  const { config, schedule } = session
+  const [options, setOptions] = useState<(AdjustOption & { moves: Trade[] })[] | null>(null)
+  const [busy, setBusy] = useState<'find' | 'send' | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [sent, setSent] = useState(false)
   const base = config.baseline
   if (!base) return null
-  const school = needsSchool(config, base.students)
+  const start = plannedStudents(session)
+  const school = needsSchool(config, start)
+  const open = (session.trades ?? []).filter((x) => x.status === 'suggested' && !x.by).length
+  const picked = options?.find((o) => o.label === pickedName)
   const leftText = (o: AdjustOption) => {
     const [x, one, two, three] = o.left.days
     const parts = [
@@ -439,40 +467,77 @@ export function SchoolOptions({
   }
   return (
     <div className="stack-tight school-options">
+      <p className="muted small">
+        {t('Wayneday reads everyone’s trade-outs, trade-ins, keeps, grouped or spread-out shifts and availability, and finds the fewest trades that suit them. Look at the roster it makes, then send the trades: each person sees how to trade their shifts and agrees in Wayneday, or trades in person.')}
+      </p>
       <div className="row wrap">
-        <button type="button" onClick={() => onPick(base.students, t('School roster'))}>
-          🏫 {t('The school’s roster as it is')}
-        </button>
         <button
           type="button"
           className="primary"
-          disabled={running}
+          disabled={busy !== null}
           onClick={async () => {
-            setRunning(true)
+            setBusy('find')
+            setError(null)
+            setSent(false)
             try {
-              const found = await adjustInBackground(config, responses, base.students)
-              setOptions(found)
-              if (found[0]) onPick(found[0].students, found[0].label)
+              const found = await adjustInBackground(config, session.responses, start, schedule?.pinned, changeableFrom())
+              // Net trades from the roster as it stands: each person gives and takes once per trade.
+              const withMoves = found.map((o) => ({ ...o, moves: tradesBetween(start, o.students) }))
+              setOptions(withMoves)
+              const best = withMoves[withMoves.length - 1]
+              if (best) onPick(best.students, best.label)
+            } catch (e) {
+              setError((e as Error).message)
             } finally {
-              setRunning(false)
+              setBusy(null)
             }
           }}
         >
-          {running ? `⏳ ${t('Looking for the fewest trades…')}` : `🔁 ${t('Fewest changes from the school’s roster')}`}
+          {busy === 'find' ? `⏳ ${t('Looking for the fewest trades…')}` : `🔁 ${t('Make the roster: fewest trades that suit everyone')}`}
         </button>
+        <button type="button" onClick={() => onPick(start, t('The roster as it stands'))}>
+          🏫 {t('The roster as it stands')}
+        </button>
+        {open > 0 && <span className="small muted">{t('{n} suggestion(s) waiting for answers', { n: open })}</span>}
       </div>
-      {options && options.length === 0 && <p className="small muted">{t('No trade helps: the school’s roster already fits everyone’s marks as well as it can.')}</p>}
+      {options && options.length === 0 && <p className="small muted">{t('No trade helps: the roster already fits everyone’s answers as well as it can.')}</p>}
       {options && options.length > 0 && (
         <div className="options" role="radiogroup" aria-label={t('Ways to change the school’s roster')}>
           {options.map((o) => (
             <button key={o.label} type="button" role="radio" aria-checked={pickedName === o.label} className={`option ${pickedName === o.label ? 'on' : ''}`} onClick={() => onPick(o.students, o.label)}>
-              <strong>{t('{n} trade(s)', { n: o.trades.length })}</strong>
+              <strong>{t('{n} trade(s)', { n: o.moves.length })}</strong>
               <span className="small">{o.label}</span>
               <span className="small muted">{leftText(o)}</span>
             </button>
           ))}
         </div>
       )}
+      {picked && picked.moves.length > 0 && (
+        <div className="row wrap">
+          <button
+            type="button"
+            className="primary"
+            disabled={busy !== null}
+            onClick={async () => {
+              setBusy('send')
+              setError(null)
+              try {
+                await mutate(() => api.suggestTrades(code, picked.moves.map((x) => x.moves)))
+                setSent(true)
+              } catch (e) {
+                setError((e as Error).message)
+              } finally {
+                setBusy(null)
+              }
+            }}
+          >
+            📨 {t('Send these {n} trade(s) to the people in them', { n: picked.moves.length })}
+          </button>
+          <span className="muted small">{t('Replaces Wayneday’s earlier suggestions nobody has answered; trades people proposed or agreed stay.')}</span>
+        </div>
+      )}
+      {sent && <p className="small">✅ {t('Sent. Each person sees their trades on the Roster tab and agrees or says no; you approve the agreed ones.')}</p>}
+      {error && <p className="error small">{error}</p>}
       {school.length > 0 && (
         <div className="alert warn small">
           <strong>🏫 {t('For the school to sort out')}</strong> — {t('these shifts clash with an exam, so no student may take them:')}
@@ -489,13 +554,37 @@ export function SchoolOptions({
   )
 }
 
-/** Everyone: how the roster on screen differs from the school's, as trades to send to the coordinator. */
-export function SchoolChanges({ config, students }: { config: SessionConfig; students: StudentAssignment[] }) {
+/** Where a shift is, in words: "Mon 7/12 16:00–24:00 ER-NonT". */
+function whereOf(config: SessionConfig, x: { date: string; shiftId: string; requirementId?: string }) {
+  const shift = config.shifts.find((s) => s.id === x.shiftId)
+  const job = config.jobs.find((j) => j.id === shift?.requirements.find((r) => r.id === x.requirementId)?.jobId)?.name
+  return `${shortDate(x.date)} ${shift?.name ?? ''}${job ? ` ${job}` : ''}`.trim()
+}
+
+/** One person's part in a trade, in words: "swap X with B for Y", or "give X to C · take Y from B". */
+function moveLine(config: SessionConfig, moves: Trade['moves'], m: Trade['moves'][number], nameOf: (id: string) => string) {
+  const to = moves.find((o) => o.memberId !== m.memberId && placeKey(o.to) === placeKey(m.from))
+  const from = moves.find((o) => o.memberId !== m.memberId && placeKey(o.from) === placeKey(m.to))
+  return to && from && to.memberId === from.memberId
+    ? t('swap {give} with {name} for {take}', { give: whereOf(config, m.from), name: nameOf(to.memberId), take: whereOf(config, m.to) })
+    : t('give {give} to {a} · take {take} from {b}', { give: whereOf(config, m.from), a: to ? nameOf(to.memberId) : '?', take: whereOf(config, m.to), b: from ? nameOf(from.memberId) : '?' })
+}
+
+/**
+ * Everyone: how the roster on screen differs from the school's, as each person's trades (yours first), and as a list
+ * for the coordinator.
+ */
+export function SchoolChanges({ config, students, meId }: { config: SessionConfig; students: StudentAssignment[]; meId?: string | null }) {
   const [copied, setCopied] = useState(false)
   const base = config.baseline
   if (!base) return null
   const trades = tradesBetween(base.students, students)
   const lines = tradeLines(config, trades)
+  const nameOf = (id: string) => (id === meId ? t('you') : (config.members.find((m) => m.id === id)?.name ?? '?'))
+  const byPerson = new Map<string, string[]>()
+  for (const tr of trades) for (const m of tr.moves) byPerson.set(m.memberId, [...(byPerson.get(m.memberId) ?? []), moveLine(config, tr.moves, m, nameOf)])
+  const mineLines = meId ? (byPerson.get(meId) ?? []) : []
+  const people = config.members.filter((m) => byPerson.has(m.id) && m.id !== meId)
   return (
     <section className="card">
       <h2>🏫 {t('Changes from the school’s roster')}</h2>
@@ -503,12 +592,47 @@ export function SchoolChanges({ config, students }: { config: SessionConfig; stu
         <p className="small muted">{t('None — this is the school’s roster as it is.')}</p>
       ) : (
         <>
-          <p className="small">{t('{n} trade(s), {people} people:', { n: trades.length, people: new Set(trades.flatMap((x) => x.moves.map((m) => m.memberId))).size })}</p>
-          <ol className="small">
-            {lines.map((l) => (
-              <li key={l}>{l}</li>
-            ))}
-          </ol>
+          <p className="small">
+            {t('{n} trade(s), {people} people.', { n: trades.length, people: byPerson.size })}{' '}
+            <span className="muted">{t('Trade in Wayneday (everyone in a trade agrees, a host approves) or in person with the school’s coordinator.')}</span>
+          </p>
+          {meId && base.students.some((x) => x.memberId === meId) && (
+            <div className="alert small">
+              <strong>🙋 {t('Your trades')}</strong>
+              {mineLines.length ? (
+                <ul>
+                  {mineLines.map((l) => (
+                    <li key={l}>{l}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p>{t('None — your shifts stay as the school set them.')}</p>
+              )}
+            </div>
+          )}
+          <details open={!meId}>
+            <summary className="small">{t('How each person trades ({n})', { n: people.length })}</summary>
+            <ul className="small trade-people">
+              {people.map((m) => (
+                <li key={m.id}>
+                  <strong>{m.name}</strong>
+                  <ul>
+                    {byPerson.get(m.id)!.map((l) => (
+                      <li key={l}>{l}</li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          </details>
+          <details>
+            <summary className="small">{t('As a list for the coordinator')}</summary>
+            <ol className="small">
+              {lines.map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+            </ol>
+          </details>
         </>
       )}
       <div className="row wrap">
@@ -530,6 +654,187 @@ export function SchoolChanges({ config, students }: { config: SessionConfig; stu
           📊 {t('Excel in the school’s layout (changes in yellow)')}
         </button>
       </div>
+    </section>
+  )
+}
+
+/**
+ * Everyone, premade roster (Roster tab): pick a shift to trade out and Wayneday suggests who to trade with, by
+ * everyone's answers (their marks, keeps, trade-ins, grouped or spread-out shifts). Pick the shift you'd like instead
+ * to see whether it suits the people on it; when it doesn't, a three-way trade. Propose it in Wayneday, or copy it to
+ * arrange in person.
+ */
+export function TradeFinder({ code, session, me, mutate }: SessionProps) {
+  const { config } = session
+  const studs = config.members.filter((m) => m.type === 'student')
+  const iAmStudent = Boolean(me.memberId && studs.some((m) => m.id === me.memberId))
+  const [who, setWho] = useState(iAmStudent ? me.memberId! : '')
+  const [giveKey, setGiveKey] = useState('')
+  const [wantKey, setWantKey] = useState('')
+  const [copied, setCopied] = useState<number | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const from = changeableFrom()
+  const students = useMemo(() => plannedStudents(session), [session])
+  const mineNow = students.filter((x) => x.memberId === who && x.date >= from).sort((a, b) => (a.date + a.shiftId).localeCompare(b.date + b.shiftId))
+  const give = mineNow.find((x) => placeKey(x) === giveKey)
+  const { responses, schedule } = session
+  const result = useMemo(() => {
+    const g = students.find((x) => x.memberId === who && x.date >= from && placeKey(x) === giveKey)
+    if (!g) return null
+    const [date, shiftId] = wantKey.split('|')
+    return findTradesFor(config, responses, students, who, g, wantKey ? { date, shiftId } : undefined, { from, pinned: schedule?.pinned })
+  }, [giveKey, wantKey, who, students, config, responses, schedule, from])
+  if (!config.baseline || (!iAmStudent && !me.isHost)) return null
+  const shiftName = (id: string) => config.shifts.find((s) => s.id === id)?.name ?? ''
+  const titleName = (id: string) => (id === me.memberId ? t('You') : (config.members.find((m) => m.id === id)?.name ?? '?'))
+  // Shifts to ask for: others are on them, this person isn't, from the first date that can still change.
+  const mySpots = new Set(students.filter((x) => x.memberId === who).map((x) => `${x.date}|${x.shiftId}`))
+  const spots = [...new Set(students.filter((x) => x.memberId !== who && x.date >= from).map((x) => `${x.date}|${x.shiftId}`))].filter((k) => !mySpots.has(k)).sort()
+  const live = (session.trades ?? []).filter((x) => x.status === 'suggested' || x.status === 'agreed')
+  const proposed = (moves: Trade['moves']) => live.find((x) => sameMoves(x.moves, moves))
+  const badge = { good: '✅', ok: '🙂', against: '⚠️' }
+  const fitText = (f: TradeFit) =>
+    f.fit === 'good' ? t('suits {name}', { name: titleName(f.memberId) }) : f.fit === 'ok' ? t('{name}: nothing against it', { name: titleName(f.memberId) }) : t('against {name}’s answers', { name: titleName(f.memberId) })
+  const propose = async (moves: Trade['moves']) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await mutate(() => api.proposeTrade(code, moves))
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="card trade-finder" id="trade-finder">
+      <h2>🔎 {t('Find a trade for a shift')}</h2>
+      <p className="muted small">
+        {t('Pick a shift to trade out: Wayneday suggests who to trade with, by everyone’s answers. Pick the shift you’d like instead to see if it suits the people on it; if not, it looks for a three-way trade.')}
+      </p>
+      <div className="row wrap">
+        {me.isHost && (
+          <label className="inline">
+            {t('Whose shift')}{' '}
+            <select
+              value={who}
+              onChange={(e) => {
+                setWho(e.target.value)
+                setGiveKey('')
+                setWantKey('')
+              }}
+            >
+              <option value="">—</option>
+              {studs.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label className="inline">
+          ⬆️ {t('Trade out')}{' '}
+          <select value={giveKey} disabled={!who} onChange={(e) => setGiveKey(e.target.value)}>
+            <option value="">{t('Pick a shift')}</option>
+            {mineNow.map((x) => (
+              <option key={placeKey(x)} value={placeKey(x)}>
+                {whereOf(config, x)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="inline">
+          ⬇️ {t('Instead')}{' '}
+          <select value={wantKey} disabled={!give} onChange={(e) => setWantKey(e.target.value)}>
+            <option value="">{t('Any — suggest')}</option>
+            {spots.map((k) => {
+              const [date, shiftId] = k.split('|')
+              return (
+                <option key={k} value={k}>
+                  {shortDate(date)} {shiftName(shiftId)}
+                </option>
+              )
+            })}
+          </select>
+        </label>
+      </div>
+      {who && !mineNow.length && <p className="small muted">{t('No shifts left that can still be traded.')}</p>}
+      {result?.stuck && <p className="alert small">{result.stuck}</p>}
+      {result?.asked && result.asked.length === 0 && <p className="small muted">{t('Nobody is on that shift.')}</p>}
+      {result?.asked && (
+        <ul className="small">
+          {/* Swaps that work are listed below as trades; here, who a straight swap doesn't work with, and why. */}
+          {result.asked.filter((x) => !x.idea || x.idea.fits[1].fit === 'against').map((x) => (
+            <li key={x.memberId}>
+              <strong>{titleName(x.memberId)}</strong>:{' '}
+              {x.why
+                ? `✕ ${x.why}`
+                : `⚠️ ${t('a straight swap goes against their answers')}${x.idea ? ` (${x.idea.fits[1].reasons.join(', ')})` : ''}`}
+            </li>
+          ))}
+        </ul>
+      )}
+      {result && !result.stuck && result.ideas.length === 0 && <p className="small muted">{t('No trade fits: nobody who could take this shift has one you can take.')}</p>}
+      {result && result.ideas.length > 0 && (
+        <ol className="trade-ideas">
+          {result.ideas.map((idea, i) => {
+            const others = idea.fits.slice(1)
+            const ok = others.every((f) => f.fit !== 'against')
+            const already = proposed(idea.moves)
+            const canPropose = me.isHost || idea.moves.some((m) => m.memberId === me.memberId)
+            return (
+              <li key={idea.moves.map((m) => `${m.memberId}${placeKey(m.to)}`).join()} className={`trade-idea ${ok ? '' : 'against'}`}>
+                <p className="small">
+                  <strong>
+                    {idea.moves.length === 2
+                      ? t('Swap with {name}', { name: titleName(idea.moves[1].memberId) })
+                      : t('Three-way with {a} and {b}', { a: titleName(idea.moves[1].memberId), b: titleName(idea.moves[2].memberId) })}
+                  </strong>{' '}
+                  {others.map((f) => (
+                    <span key={f.memberId} className={`fit ${f.fit}`}>
+                      {badge[f.fit]} {fitText(f)}{' '}
+                    </span>
+                  ))}
+                </p>
+                <ul className="small">
+                  {idea.moves.map((m, k) => (
+                    <li key={m.memberId}>
+                      <strong>{titleName(m.memberId)}</strong>: {t('give {from}, take {to}', { from: whereOf(config, m.from), to: whereOf(config, m.to) })}
+                      {idea.fits[k].reasons.length > 0 && <span className="muted"> — {idea.fits[k].reasons.join(', ')}</span>}
+                    </li>
+                  ))}
+                </ul>
+                <div className="row wrap">
+                  {already ? (
+                    <span className="small">📨 {already.status === 'agreed' ? t('Everyone agreed — waiting for a host to approve') : t('Proposed — waiting for answers')}</span>
+                  ) : (
+                    canPropose && (
+                      <button type="button" className={ok ? 'primary' : ''} disabled={busy} onClick={() => void propose(idea.moves)}>
+                        📨 {t('Propose in Wayneday')}
+                      </button>
+                    )
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const text = [t('Trade suggested by Wayneday ({title}):', { title: config.title }), ...idea.moves.map((m) => `• ${titleName(m.memberId)}: ${moveLine(config, idea.moves, m, (id) => config.members.find((x) => x.id === id)?.name ?? '?')}`)].join('\n')
+                      void navigator.clipboard?.writeText(text).then(() => {
+                        setCopied(i)
+                        setTimeout(() => setCopied(null), 2000)
+                      })
+                    }}
+                  >
+                    {copied === i ? `✓ ${t('Copied')}` : `📋 ${t('Copy to arrange in person')}`}
+                  </button>
+                </div>
+              </li>
+            )
+          })}
+        </ol>
+      )}
+      {error && <p className="error small">{error}</p>}
     </section>
   )
 }
@@ -579,112 +884,6 @@ export function StudentNotes({ config, responses }: { config: SessionConfig; res
         ))}
       </ul>
     </section>
-  )
-}
-
-/** The roster with the trades everyone already agreed to (not yet applied) made, to build new suggestions on. */
-function withAgreed(students: StudentAssignment[], trades: TradeProposal[]) {
-  const out = students.map((x) => ({ ...x }))
-  for (const tr of trades.filter((x) => x.status === 'agreed')) {
-    const used: number[] = []
-    const cells = tr.moves.map((m) => {
-      const i = out.findIndex((x, k) => !used.includes(k) && x.memberId === m.memberId && placeKey(x) === placeKey(m.from))
-      used.push(i)
-      return i
-    })
-    if (cells.some((i) => i < 0)) continue
-    tr.moves.forEach((m, k) => {
-      const taker = tr.moves.find((o) => o.memberId !== m.memberId && placeKey(o.to) === placeKey(m.from))
-      if (taker) out[cells[k]].memberId = taker.memberId
-    })
-  }
-  return out
-}
-
-/**
- * Hosts, premade roster published: Wayneday looks at everyone's keeps, trade-outs, trade-ins and cramming and suggests
- * trades with as few changes to the school's roster as possible; the host sends them to the people in them.
- */
-export function SuggestTrades({ code, session, mutate }: Pick<SessionProps, 'code' | 'session' | 'mutate'>) {
-  const { config, schedule } = session
-  const [options, setOptions] = useState<{ label: string; trades: Trade[]; left: AdjustOption['left'] }[] | null>(null)
-  const [picked, setPicked] = useState(0)
-  const [busy, setBusy] = useState<'find' | 'send' | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  if (!config.baseline) return null
-  // Trades are found on the roster everyone answers on: the school's with approved (and agreed) trades made.
-  const start = withAgreed(workingStudents(session), session.trades ?? [])
-  const open = (session.trades ?? []).filter((x) => x.status === 'suggested').length
-  return (
-    <div className="stack-tight suggest-trades">
-      <h3>💡 {t('Suggest trades to everyone')}</h3>
-      <p className="muted small">
-        {t('Wayneday reads everyone’s keeps, trade-outs, trade-ins and cramming, and finds trades that suit them with as few changes to the school’s roster as possible. Each person then sees their trades and agrees or says no; you approve the agreed ones. Nothing needs to be published: everyone answers on the school’s roster with the approved trades made.')}
-      </p>
-      <div className="row wrap">
-        <button
-          type="button"
-          className="primary"
-          disabled={busy !== null}
-          onClick={async () => {
-            setBusy('find')
-            setError(null)
-            try {
-              const found = await adjustInBackground(config, session.responses, start, schedule?.pinned, changeableFrom())
-              // Net trades from the roster as it stands: each person gives and takes once per chain.
-              setOptions(found.map((o) => ({ label: o.label, trades: tradesBetween(start, o.students), left: o.left })))
-              setPicked(Math.max(0, found.length - 1))
-            } catch (e) {
-              setError((e as Error).message)
-            } finally {
-              setBusy(null)
-            }
-          }}
-        >
-          {busy === 'find' ? `⏳ ${t('Looking for the fewest trades…')}` : `💡 ${t('Find trades')}`}
-        </button>
-        {open > 0 && <span className="small muted">{t('{n} suggestion(s) waiting for answers', { n: open })}</span>}
-      </div>
-      {options && options.length === 0 && <p className="small muted">{t('No trade helps: the roster already fits everyone’s answers as well as it can.')}</p>}
-      {options && options.length > 0 && (
-        <>
-          <div className="options" role="radiogroup" aria-label={t('Ways to trade')}>
-            {options.map((o, i) => (
-              <button key={o.label} type="button" role="radio" aria-checked={picked === i} className={`option ${picked === i ? 'on' : ''}`} onClick={() => setPicked(i)}>
-                <strong>{t('{n} trade(s)', { n: o.trades.length })}</strong>
-                <span className="small">{o.label}</span>
-              </button>
-            ))}
-          </div>
-          <ol className="small">
-            {tradeLines(config, options[picked].trades).map((l) => (
-              <li key={l}>{l}</li>
-            ))}
-          </ol>
-          <button
-            type="button"
-            className="primary"
-            disabled={busy !== null || !options[picked].trades.length}
-            onClick={async () => {
-              setBusy('send')
-              setError(null)
-              try {
-                await mutate(() => api.suggestTrades(code, options[picked].trades.map((x) => x.moves)))
-                setOptions(null)
-              } catch (e) {
-                setError((e as Error).message)
-              } finally {
-                setBusy(null)
-              }
-            }}
-          >
-            📨 {t('Send these trades to the people in them')}
-          </button>
-          <p className="muted small">{t('Sending replaces earlier suggestions nobody has answered; trades already agreed stay.')}</p>
-        </>
-      )}
-      {error && <p className="error small">{error}</p>}
-    </div>
   )
 }
 
@@ -743,6 +942,7 @@ export function TradesCard({ code, session, me, mutate }: SessionProps) {
           const live = tr.status === 'suggested' || tr.status === 'agreed'
           return (
             <li key={tr.id} className={`trade ${tr.status}`}>
+              {tr.by && <p className="small muted">{t('Proposed by {name}', { name: tr.by === 'host' ? t('a host') : name(tr.by) })}</p>}
               <ul className="small">
                 {tr.moves.map((m) => (
                   <li key={m.memberId}>

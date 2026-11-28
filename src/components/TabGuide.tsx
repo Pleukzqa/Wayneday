@@ -50,12 +50,12 @@ function guideFor(tab: GuideTab, role: Role, mode: Mode, hospital: boolean): Gui
     return school
       ? {
           title: t('Roster: the fewest trades'),
-          does: t('Wayneday finds the fewest trades between students that free the days people asked off. Every change is counted against the school’s roster.'),
+          does: t('Wayneday finds the fewest trades that meet everyone’s trade-outs, trade-ins, keeps and grouped or spread-out shifts. Everyone answers on the school’s roster with approved trades made: nothing needs publishing.'),
           you: [
-            t('Press “Find arrangements” and pick a way to change the school’s roster, or keep it as it is.'),
-            t('Publish it for review.'),
-            t('For more trades, use “Suggest trades to everyone”: people agree or decline, then you approve.'),
-            t('Finalize, then export: “Copy for the coordinator” lists every change.'),
+            t('Press “Make the roster” and look at the roster it makes: “Changes from the school’s roster” shows how each person trades.'),
+            t('Send the trades to the people in them; approve the ones everyone agreed to.'),
+            t('“Find a trade for a shift” finds trades for one person’s shift.'),
+            t('Export: “Copy for the coordinator” lists every change.'),
           ],
         }
       : {
@@ -81,7 +81,7 @@ function guideFor(tab: GuideTab, role: Role, mode: Mode, hospital: boolean): Gui
           does: t('Your shifts come from the school’s roster. Wayneday only changes them by trading with other students, as few trades as possible.'),
           you: [
             t('In “My shifts and trades”, mark each shift: 🔒 keep, ✓ either way, ! / !! / !!! want to trade it out, ✕ can’t do it.'),
-            t('Pick the shifts you’d like to trade in, if any.'),
+            t('Pick the shifts you’d like to trade in, if any, and whether you want your shifts grouped or spread out.'),
             t('Mark any other days you can’t do on the calendar, and write why for ✕, !!! and !! days.'),
             t('Press “I’m ready!” at the bottom.'),
           ],
@@ -99,10 +99,10 @@ function guideFor(tab: GuideTab, role: Role, mode: Mode, hospital: boolean): Gui
   return school
     ? {
         title: t('Roster: your shifts and trades'),
-        does: t('Your shifts appear here once the host publishes the roster, with what changed from the school’s.'),
+        does: t('Your trades are here: the ones suggested for you, and how each person trades compared with the school’s roster.'),
         you: [
-          t('When Wayneday suggests a trade for you, press Agree or No thanks. It happens once everyone in it agrees and a host approves.'),
-          t('Check your shifts, and tap a date in the roster to raise a concern.'),
+          t('When a trade is suggested for you, press Agree or No thanks. It happens once everyone in it agrees and a host approves.'),
+          t('Want to trade a shift? In “Find a trade for a shift”, pick it: Wayneday suggests who to trade with. Propose it in Wayneday or arrange it in person.'),
           t('When it’s final, add your shifts to your calendar.'),
         ],
       }
@@ -140,7 +140,7 @@ export default function TabGuide({ tab, session, me }: { tab: GuideTab } & Pick<
   const [hidden, setHidden] = useState<Record<string, boolean>>({})
   if (!role) return null
   // Before the roster is out, the Roster tab already says what happens next.
-  if (role === 'member' && tab === 'roster' && !session.schedule) return null
+  if (role === 'member' && tab === 'roster' && !session.schedule && !c.baseline) return null
   const key = keyOf(tab, role, mode)
   const closed = hidden[key] ?? seen(key)
   const set = (v: boolean) => {

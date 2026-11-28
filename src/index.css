@@ -2347,3 +2347,36 @@ body.no-scroll {
   flex-shrink: 0;
   white-space: nowrap;
 }
+.trade-ideas {
+  padding-left: 1.2rem;
+  display: grid;
+  gap: 0.6rem;
+}
+.trade-idea {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.5rem 0.75rem;
+}
+.trade-idea.against {
+  border-style: dashed;
+}
+.trade-idea p {
+  margin: 0 0 0.2rem;
+}
+.trade-idea ul {
+  padding-left: 1rem;
+  margin: 0.2rem 0 0.4rem;
+}
+.trade-idea .fit {
+  white-space: nowrap;
+}
+.trade-finder select {
+  max-width: 100%;
+}
+.trade-people {
+  padding-left: 1rem;
+}
+.trade-people > li > ul {
+  padding-left: 1rem;
+  margin: 0.1rem 0 0.4rem;
+}

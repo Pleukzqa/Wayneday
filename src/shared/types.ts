@@ -299,6 +299,8 @@ export type Preference = 'distributed' | 'dense'
 
 export interface MemberResponse {
   preference: Preference
+  /** Premade roster: they asked for their shifts spread out (with `preference` 'distributed'); trades weigh it. */
+  spread?: boolean
   /** Minimum number of days between the dates of two shifts (1 = consecutive days allowed). */
   minInterval: number
   /** Dates (YYYY-MM-DD) the member can't work at all. */
@@ -527,6 +529,8 @@ export interface TradeProposal {
    * roster changed so it no longer fits ('stale'). */
   status: 'suggested' | 'agreed' | 'done' | 'declined' | 'stale'
   declinedBy?: string
+  /** Who proposed it (a member id, or 'host'); none = Wayneday's suggestion sent by a host. */
+  by?: string
   createdAt: number
   resolvedAt?: number
 }

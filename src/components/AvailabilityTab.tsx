@@ -471,7 +471,8 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
           set={(date, text) => update(me.memberId!, (r) => ({ ...r, reasons: { ...r.reasons, [date]: text } }))}
         />
       )}
-      {mine && me.memberId && (
+      {/* With a premade roster, grouped or spread out is chosen on "My shifts and trades". */}
+      {mine && me.memberId && !config.baseline && (
         <section className="card">
           <h2>🙋 {t('My preferences')}</h2>
           <div className="row wrap">

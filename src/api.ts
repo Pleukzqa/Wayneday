@@ -99,6 +99,7 @@ export const api = {
     call<SessionView>(code, 'POST', `/sessions/${code}/swaps`, body),
   actOnSwap: (code: string, id: string, action: SwapAction) => call<SessionView>(code, 'POST', `/sessions/${code}/swaps/${id}`, action),
   suggestTrades: (code: string, trades: TradeProposal['moves'][]) => call<SessionView>(code, 'POST', `/sessions/${code}/trades`, { trades }),
+  proposeTrade: (code: string, moves: TradeProposal['moves']) => call<SessionView>(code, 'POST', `/sessions/${code}/propose-trade`, { moves }),
   actOnTrade: (code: string, id: string, action: TradeAction) => call<SessionView>(code, 'POST', `/sessions/${code}/trades/${id}`, { action }),
   requestJoin: (code: string, name: string, type: MemberType, pin: string) =>
     call<{ requestToken: string }>(code, 'POST', `/sessions/${code}/join`, { name, type, pin }),

@@ -272,6 +272,33 @@ for (const [kind, makeStore] of stores) {
       assert.deepEqual(r.priorities, ['pattern', 'days', 'exams', 'spacing', 'companions', 'doctors'], 'unknown wishes dropped')
     })
 
+    test('proposing a trade: someone in it proposes, the other agrees; spread out is kept', async () => {
+      const alice = await signIn('alice@example.com')
+      const { code } = (await call('POST', '/sessions', { body: {}, account: alice })).body
+      const shifts = [{ id: 'd', name: 'Day', start: '08:00', end: '16:00', days: [1], requirements: [{ id: 'er', jobId: 'er', memberType: 'any', count: 1 }] }]
+      const members = [{ id: 'm', name: 'M', type: 'student' }, { id: 'n', name: 'N', type: 'student' }, { id: 'o', name: 'O', type: 'student' }]
+      const at = (date: string, memberId: string) => ({ date, shiftId: 'd', requirementId: 'er', memberId })
+      const baseline = { students: [at('2026-12-07', 'm'), at('2026-12-14', 'n')], source: 'school.xlsx', importedAt: 5 }
+      await call('PUT', `/sessions/${code}/config`, { account: alice, body: { jobs: [{ id: 'er', name: 'ER' }], shifts, members, baseline } })
+      const claim = async (id: string) => (await call('POST', `/sessions/${code}/claim`, { body: { memberId: id, pin: '1234' } })).body.memberToken as string
+      const [m, n, o] = [await claim('m'), await claim('n'), await claim('o')]
+      const moves = [
+        { memberId: 'm', from: at('2026-12-07', 'm'), to: at('2026-12-14', 'm') },
+        { memberId: 'n', from: at('2026-12-14', 'n'), to: at('2026-12-07', 'n') },
+      ]
+      assert.equal((await call('POST', `/sessions/${code}/propose-trade`, { body: { moves }, bearer: o })).status, 403, 'not in it')
+      const v = (await call('POST', `/sessions/${code}/propose-trade`, { body: { moves }, bearer: m })).body
+      const [tr] = v.session.trades
+      assert.deepEqual([tr.by, tr.agreed, tr.status], ['m', ['m'], 'suggested'])
+      const agreed = (await call('POST', `/sessions/${code}/trades/${tr.id}`, { body: { action: 'agree' }, bearer: n })).body
+      assert.equal(agreed.session.trades[0].status, 'agreed')
+      await call('PUT', `/sessions/${code}/responses/m`, { body: { spread: true }, bearer: m })
+      await call('PUT', `/sessions/${code}/responses/n`, { body: { spread: true, preference: 'dense' }, bearer: n })
+      const rs = (await call('GET', `/sessions/${code}`)).body.session.responses
+      assert.equal(rs.m.spread, true)
+      assert.equal(rs.n.spread, undefined, 'grouped and spread out at once: grouped')
+    })
+
     test('"I’m ready!" is kept with the answers, and can be taken back', async () => {
       const alice = await signIn('alice@example.com')
       const { code } = (await call('POST', '/sessions', { body: {}, account: alice })).body
