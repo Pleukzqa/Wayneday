@@ -430,8 +430,11 @@ test('fewest changes: a full match (each wants out what the other wants in) come
   s.config.anyKind = true
   const base = s.config.baseline!.students
   const a = base[0]
-  const mine = base.filter((x) => x.memberId === a.memberId).map((x) => Date.parse(x.date))
-  const b = base.find((x) => x.memberId !== a.memberId && mine.every((d) => Math.abs(d - Date.parse(x.date)) >= 86_400_000))!
+  const days = (id: string) => base.filter((x) => x.memberId === id).map((x) => Date.parse(x.date))
+  const apart = (ds: number[], d: string) => ds.every((x) => Math.abs(x - Date.parse(d)) >= 86_400_000)
+  // Someone else on a day a is free, who is free on a's day: the swap fits both.
+  const b = base.find((x) => x.memberId !== a.memberId && apart(days(a.memberId), x.date) && apart(days(x.memberId), a.date))!
+  assert.ok(b)
   const answers = {
     [a.memberId]: setMark(resp({ minInterval: 1, wants: [{ date: b.date, shiftId: b.shiftId }] }), a.date, a.shiftId, 1),
     [b.memberId]: setMark(resp({ minInterval: 1, wants: [{ date: a.date, shiftId: a.shiftId }] }), b.date, b.shiftId, 1),
