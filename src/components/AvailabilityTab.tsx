@@ -10,6 +10,7 @@ import type { SessionProps } from './props.ts'
 import Expandable from './Expandable.tsx'
 import { MyPriorities, MySchoolShifts } from './SchoolRoster.tsx'
 import { workingStudents } from '../shared/ops.ts'
+import { answerConflicts } from '../shared/conflicts.ts'
 
 // 'mark' = can't work / would rather not, at the chosen level (0 = can't at all).
 type Tool = 'mark' | 'lock' | 'clear'
@@ -39,6 +40,8 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
   })
   // Host: whose notes are open in Everyone's answers.
   const [notesFor, setNotesFor] = useState<string | null>(null)
+  // Host, premade roster: whose shifts and trades are open to change.
+  const [editWho, setEditWho] = useState('')
   const [markLvl, setMarkLvl] = useState<MarkLevel>(0)
   const [notice, setNotice] = useState<string | null>(null)
   const myType = config.members.find((m) => m.id === me.memberId)?.type
@@ -514,6 +517,17 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
       {mine && me.memberId && config.baseline && (
         <MySchoolShifts config={config} memberId={me.memberId} current={workingStudents(session)} r={mine} editable={canEdit(me.memberId)} set={setPref} />
       )}
+      {me.isHost && config.baseline && (
+        <HostAnswersCard
+          session={session}
+          respOf={respOf}
+          who={editWho}
+          setWho={setEditWho}
+          editOthers={editOthers}
+          canEdit={canEdit}
+          edit={editAnswer}
+        />
+      )}
       {mine && me.memberId && myType === 'student' && <MyPriorities config={config} r={mine} editable={canEdit(me.memberId)} set={setPref} />}
       {mine && me.memberId && (
         <section className="card">
@@ -814,4 +828,89 @@ function ChangeLog({
       </ul>
     </details>
   );
+}
+
+/**
+ * Hosts, premade roster: answers that contradict each other beside each person's note, and anyone's shifts and trades
+ * to change by hand (keeps, trade-outs, trade-ins, grouped or spread out); they get a message with the reason.
+ */
+function HostAnswersCard({
+  session,
+  respOf,
+  who,
+  setWho,
+  editOthers,
+  canEdit,
+  edit,
+}: {
+  session: SessionProps['session']
+  respOf: (memberId: string) => MemberResponse
+  who: string
+  setWho: (id: string) => void
+  editOthers: boolean
+  canEdit: (memberId: string) => boolean
+  edit: (memberId: string, fn: (r: MemberResponse) => MemberResponse) => void
+}) {
+  const { config } = session
+  const current = workingStudents(session)
+  const studs = config.members.filter((m) => m.type === 'student')
+  const conflicts = answerConflicts(config, session.responses, current)
+  const people = studs.filter((m) => conflicts.some((c) => c.memberId === m.id) || session.responses[m.id]?.note?.trim())
+  const picked = studs.find((m) => m.id === who)
+  const pick = (id: string) => {
+    setWho(id)
+    setTimeout(() => document.getElementById('host-edit-shifts')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+  }
+  return (
+    <section className="card" id="host-edit">
+      <h2>✏️ {t('Check and change someone’s answers')}</h2>
+      <p className="muted small">
+        {t('Answers that don’t fit together, beside each person’s note. Pick someone to change their keeps, trade-outs, trade-ins and grouping by hand; they get a message with your reason.')}
+      </p>
+      {people.length === 0 ? (
+        <p className="small muted">{t('No answers contradict each other, and nobody wrote a note.')}</p>
+      ) : (
+        <ul className="small host-check">
+          {people.map((m) => (
+            <li key={m.id}>
+              <button type="button" className="link" onClick={() => pick(m.id)}>
+                <strong>{m.name}</strong>
+              </button>
+              {conflicts
+                .filter((c) => c.memberId === m.id)
+                .map((c) => (
+                  <div key={c.text}>⚠️ {c.text}</div>
+                ))}
+              {session.responses[m.id]?.note?.trim() && <div className="muted pre-line">💬 {session.responses[m.id]!.note}</div>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <label className="inline">
+        {t('Change the answers of')}{' '}
+        <select value={who} onChange={(e) => setWho(e.target.value)}>
+          <option value="">—</option>
+          {studs.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {picked && !editOthers && <p className="small warn-text">{t('Tick “Let me edit other people’s columns” above the calendar and write why first.')}</p>}
+      {picked && (
+        <div id="host-edit-shifts">
+          <MySchoolShifts
+            config={config}
+            memberId={picked.id}
+            title={t('{name}’s shifts and trades', { name: picked.name })}
+            current={current}
+            r={respOf(picked.id)}
+            editable={canEdit(picked.id)}
+            set={(fn) => edit(picked.id, fn)}
+          />
+        </div>
+      )}
+    </section>
+  )
 }

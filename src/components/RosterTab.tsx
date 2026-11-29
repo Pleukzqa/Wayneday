@@ -4,7 +4,7 @@ import { useUnsaved } from '../unsaved.ts'
 import { googleClientId, preloadGoogle } from '../google.ts'
 import { t } from '../shared/i18n.ts'
 import { exportCsv, exportPng, exportToDrive, exportXlsx, personTable } from '../export.ts'
-import { SchoolChanges, SchoolOptions, StudentNotes, TradeFinder, TradesCard } from './SchoolRoster.tsx'
+import { SchoolChanges, SchoolOptions, SendPreviewTrades, StudentNotes, TradeFinder, TradesCard } from './SchoolRoster.tsx'
 import { rosterDiff } from '../shared/adjust.ts'
 import { findArrangements, rearrangeStudents, repairInBackground, type RepairResult } from '../runSolver.ts'
 import { buildAiPrompt, importAiResult } from '../shared/ai.ts'
@@ -436,7 +436,7 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
           </div>
           {config.baseline && (
             <SchoolOptions
-              {...{ code, session, mutate }}
+              session={session}
               pickedName={preview?.name}
               onPick={(students, name) => {
                 setPreview({ roster: { assignments: [], students, presenters: [] }, source: 'manual', notes: [], name })
@@ -448,6 +448,7 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
               }}
             />
           )}
+          {config.baseline && preview && <SendPreviewTrades {...{ code, session, mutate }} students={preview.roster.students} />}
           {count && options && <p className="small count-line">{countText(count, options.length)}</p>}
           {options && options.length > 0 && (
             <div className="options" role="radiogroup" aria-label={t("Arrangements")}>

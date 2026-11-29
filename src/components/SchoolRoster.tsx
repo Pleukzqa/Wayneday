@@ -300,9 +300,12 @@ export function MySchoolShifts({
   r,
   editable,
   set,
+  title,
 }: {
   config: SessionConfig
   memberId: string
+  /** Heading when a host is changing someone else's answers. */
+  title?: string
   /** The roster as it stands (published), or the school's. */
   current: StudentAssignment[]
   r: MemberResponse
@@ -354,7 +357,7 @@ export function MySchoolShifts({
     })
   return (
     <section className="card">
-      <h2>🔁 {t('My shifts and trades')}</h2>
+      <h2>🔁 {title ?? t('My shifts and trades')}</h2>
       <p className="muted small">{t('For each of your shifts: keep it, leave it to Wayneday, or say how much you want to trade it out. Then pick shifts you’d like to trade in. Wayneday suggests trades that suit everyone with as few changes to the school’s roster as possible.')}</p>
       <h3>⬆️ {t('Trade out, or keep')}</h3>
       <table className="mini my-school">
@@ -432,26 +435,22 @@ export function MySchoolShifts({
  * spread-out shifts; the host looks at it on screen, then sends the trades to the people in them.
  */
 export function SchoolOptions({
-  code,
   session,
-  mutate,
   pickedName,
   onPick,
-}: Pick<SessionProps, 'code' | 'session' | 'mutate'> & {
+}: Pick<SessionProps, 'session'> & {
   pickedName?: string
   onPick: (students: StudentAssignment[], name: string) => void
 }) {
   const { config, schedule } = session
   const [options, setOptions] = useState<(AdjustOption & { moves: Trade[] })[] | null>(null)
-  const [busy, setBusy] = useState<'find' | 'send' | null>(null)
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [sent, setSent] = useState(false)
   const base = config.baseline
   if (!base) return null
   const start = plannedStudents(session)
   const school = needsSchool(config, start)
   const open = (session.trades ?? []).filter((x) => x.status === 'suggested' && !x.by).length
-  const picked = options?.find((o) => o.label === pickedName)
   const leftText = (o: AdjustOption) => {
     const [x, one, two, three] = o.left.days
     const parts = [
@@ -476,11 +475,10 @@ export function SchoolOptions({
         <button
           type="button"
           className="primary"
-          disabled={busy !== null}
+          disabled={busy}
           onClick={async () => {
-            setBusy('find')
+            setBusy(true)
             setError(null)
-            setSent(false)
             try {
               const found = await adjustInBackground(config, session.responses, start, schedule?.pinned, changeableFrom())
               // Net trades from the roster as it stands: each person gives and takes once per trade.
@@ -491,11 +489,11 @@ export function SchoolOptions({
             } catch (e) {
               setError((e as Error).message)
             } finally {
-              setBusy(null)
+              setBusy(false)
             }
           }}
         >
-          {busy === 'find' ? `⏳ ${t('Looking for the fewest trades…')}` : `🔁 ${t('Make the roster: fewest trades that suit everyone')}`}
+          {busy ? `⏳ ${t('Looking for the fewest trades…')}` : `🔁 ${t('Make the roster: fewest trades that suit everyone')}`}
         </button>
         <button type="button" onClick={() => onPick(start, t('The roster as it stands'))}>
           🏫 {t('The roster as it stands')}
@@ -514,31 +512,6 @@ export function SchoolOptions({
           ))}
         </div>
       )}
-      {picked && picked.moves.length > 0 && (
-        <div className="row wrap">
-          <button
-            type="button"
-            className="primary"
-            disabled={busy !== null}
-            onClick={async () => {
-              setBusy('send')
-              setError(null)
-              try {
-                await mutate(() => api.suggestTrades(code, picked.moves.map((x) => x.moves)))
-                setSent(true)
-              } catch (e) {
-                setError((e as Error).message)
-              } finally {
-                setBusy(null)
-              }
-            }}
-          >
-            📨 {t('Send these {n} trade(s) to the people in them', { n: picked.moves.length })}
-          </button>
-          <span className="muted small">{t('Replaces Wayneday’s earlier suggestions nobody has answered; trades people proposed or agreed stay.')}</span>
-        </div>
-      )}
-      {sent && <p className="small">✅ {t('Sent. Each person sees their trades on the Roster tab and agrees or says no; you approve the agreed ones.')}</p>}
       {error && <p className="error small">{error}</p>}
       {school.length > 0 && (
         <div className="alert warn small">
@@ -552,6 +525,49 @@ export function SchoolOptions({
           </ul>
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * Host, premade roster: the trades that turn the roster as it stands (with agreed trades) into the roster on screen —
+ * one of Wayneday's options, a pasted plan, or one arranged by hand — sent to the people in them.
+ */
+export function SendPreviewTrades({ code, session, mutate, students }: Pick<SessionProps, 'code' | 'session' | 'mutate'> & { students: StudentAssignment[] }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [sent, setSent] = useState(0)
+  if (!session.config.baseline) return null
+  const trades = tradesBetween(plannedStudents(session), students)
+  if (!trades.length && !sent) return null
+  return (
+    <div className="stack-tight send-trades">
+      {trades.length > 0 && (
+        <div className="row wrap">
+          <button
+            type="button"
+            className="primary"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true)
+              setError(null)
+              try {
+                await mutate(() => api.suggestTrades(code, trades.map((x) => x.moves)))
+                setSent(trades.length)
+              } catch (e) {
+                setError((e as Error).message)
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            📨 {t('Send these {n} trade(s) to the people in them', { n: trades.length })}
+          </button>
+          <span className="muted small">{t('Replaces Wayneday’s earlier suggestions nobody has answered; trades people proposed or agreed stay.')}</span>
+        </div>
+      )}
+      {sent > 0 && <p className="small">✅ {t('Sent. Each person sees their trades on the Roster tab and agrees or says no; you approve the agreed ones.')}</p>}
+      {error && <p className="error small">{error}</p>}
     </div>
   )
 }

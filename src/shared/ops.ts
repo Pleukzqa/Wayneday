@@ -438,6 +438,17 @@ export function plannedStudents(s: Pick<PublicSession, 'config' | 'schedule' | '
   return cur
 }
 
+/**
+ * The roster if every open trade went through too (suggested or agreed, oldest first; one that no longer fits after
+ * the others is skipped): what everyone would work if all said yes.
+ */
+export function projectedStudents(s: Pick<PublicSession, 'config' | 'schedule' | 'trades'>): StudentAssignment[] {
+  let cur = plannedStudents(s)
+  const open = (s.trades ?? []).filter((x) => x.status === 'suggested').sort((a, b) => a.createdAt - b.createdAt)
+  for (const tr of open) cur = withTrade(cur, tr.moves) ?? cur
+  return cur
+}
+
 /** Does a trade fit the roster everyone answers on, or that roster once the agreed trades are made? */
 function fitsNowOrPlanned(s: PublicSession, moves: TradeProposal['moves']) {
   const roster = (students: StudentAssignment[]) => ({ assignments: [], students, presenters: [] })

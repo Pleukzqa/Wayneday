@@ -4,7 +4,7 @@
 import { schoolTable, tradesBetween } from './adjust.ts'
 import { shiftPoints } from './calendar.ts'
 import { markOn, CANT, type PublicSession, type StudentAssignment } from './types.ts'
-import { plannedStudents, workingStudents } from './ops.ts'
+import { plannedStudents, projectedStudents, workingStudents } from './ops.ts'
 import { placeKey } from './students.ts'
 
 const DAYS = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์']
@@ -37,17 +37,30 @@ const where = (s: Sess, x: StudentAssignment) => {
 }
 const name = (s: Sess, id: string) => s.config.members.find((m) => m.id === id)?.name ?? '?'
 
-/** The roster as it stands (the school's with approved trades), week by week in the school's layout. */
-export function rosterSheet(s: Sess): string[][] {
+/**
+ * The roster as it stands (the school's with approved trades), week by week in the school's layout; or, `projected`,
+ * as it would be if every open trade went through.
+ */
+export function rosterSheet(s: Sess, projected = false): string[][] {
   const c = s.config
-  const students = workingStudents(s)
+  const students = projected ? projectedStudents(s) : workingStudents(s)
   const ps = people(s)
   const weeks = schoolTable(c, students)
   const width = 4 + Math.max(0, ...weeks.map((w) => w.cols.length))
   const pad = (row: string[]) => [...row, ...Array(Math.max(0, width - row.length)).fill('')]
   const out: string[][] = [pad(['', '', '', '', `Rotation ${c.title}`])]
   if (c.exams?.length) out.push(pad(['', '', '', '', `สอบ: ${c.exams.map((e) => `${e.name} ${dm(e.date)} ${times(e.start, e.end)}`).join(' · ')}`]))
-  out.push(pad(['', '', '', '', `${CHANGED} = ไม่ตรงกับตารางของคณะ (แลกแล้ว) · อัปเดตจาก Wayneday อัตโนมัติ`]))
+  out.push(
+    pad([
+      '',
+      '',
+      '',
+      '',
+      projected
+        ? `ตารางที่คาดไว้ ถ้าการแลกที่เสนอทั้งหมดผ่าน (${(s.trades ?? []).filter((x) => x.status === 'suggested' || x.status === 'agreed').length} รายการรออยู่) · ${CHANGED} = ไม่ตรงกับตารางของคณะ`
+        : `${CHANGED} = ไม่ตรงกับตารางของคณะ (แลกแล้ว) · อัปเดตจาก Wayneday อัตโนมัติ`,
+    ]),
+  )
   weeks.forEach((w, k) => {
     out.push(pad([]))
     out.push(pad(['', '', '', '', `สัปดาห์ที่ ${k + 1} (${dm(w.dates[0])} – ${dm(w.dates[w.dates.length - 1])})`]))

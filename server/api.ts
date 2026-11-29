@@ -651,7 +651,8 @@ export function createApi(opts: ApiOptions) {
     }),
   )
 
-  // A premade roster for a Google Sheet to pull in live: =IMPORTDATA(".../api/sessions/CODE/sheet.csv?tab=roster").
+  // A premade roster for a Google Sheet to pull in live: =IMPORTDATA(".../api/sessions/CODE/sheet.csv?tab=roster")
+  // (or people, trades, projected: as if every open trade went through).
   // Only what anyone with the code already sees (no notes or reasons).
   router.get(
     '/sessions/:code/sheet.csv',
@@ -660,7 +661,7 @@ export function createApi(opts: ApiOptions) {
       if (!s.config.baseline) throw new HttpError(404, 'Only for a roster that starts from the school’s')
       const tab = String(req.query.tab ?? 'roster')
       const seen = { ...s, responses: visibleResponses(s, { isHost: false, memberId: null }) }
-      const rows = tab === 'people' ? peopleSheet(seen) : tab === 'trades' ? tradesSheet(seen) : rosterSheet(seen)
+      const rows = tab === 'people' ? peopleSheet(seen) : tab === 'trades' ? tradesSheet(seen) : rosterSheet(seen, tab === 'projected')
       res.set('Cache-Control', 'no-store')
       res.type('text/csv; charset=utf-8').send(toCsv(rows))
     }),

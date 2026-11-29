@@ -336,3 +336,24 @@ test('the sheet for Google Sheets: the school’s layout week by week, traded ce
   assert.match(tradesSheet(s)[1][1], /แลกแล้ว/)
   assert.equal(toCsv([['a,b', 'say "hi"', 'x\ny']]), '"a,b","say ""hi""","x\ny"\r\n')
 })
+
+test('projected roster: every open trade made as if all said yes; and answers that contradict each other are listed', async () => {
+  const { projectedStudents, workingStudents } = await import('./ops.ts')
+  const { rosterSheet } = await import('./sheet.ts')
+  const { answerConflicts } = await import('./conflicts.ts')
+  const s = school()
+  s.schedule = null
+  const base = s.config.baseline!.students
+  const [a, b] = [base[0], base.find((x) => x.memberId !== base[0].memberId && x.date !== base[0].date)!]
+  suggestTrades(s, host, [swap(a, b)])
+  assert.deepEqual(workingStudents(s), base, 'nothing approved yet')
+  const p = projectedStudents(s)
+  assert.ok(p.some((x) => x.memberId === a.memberId && x.date === b.date && x.shiftId === b.shiftId))
+  assert.match(rosterSheet(s, true)[1][4], /ถ้าการแลกที่เสนอทั้งหมดผ่าน/)
+  // Wants a shift on a day marked ✕; 🔒 and ✕ on the same shift.
+  const me = s.config.members[0].id
+  const mine = base.find((x) => x.memberId === me)!
+  const r = setMark(resp({ wants: [{ date: b.date, shiftId: b.shiftId }], locks: [{ date: mine.date, shiftId: mine.shiftId }] }), b.date, b.shiftId, 4)
+  const found = answerConflicts(s.config, { [me]: setMark(r, mine.date, mine.shiftId, 2) }, base).map((x) => x.text)
+  assert.equal(found.length, 2, found.join('; '))
+})
