@@ -167,6 +167,30 @@ export function boardSheet(s: Sess): string[][] {
   return out
 }
 
+/**
+ * Every student shift as it stands, one row each (for a Sheet's own views, e.g. a person's calendar next to their
+ * lectures): a numeric date key (20261201), the day in Thai, name, time, place, ↺ when it isn't the school's.
+ */
+export function shiftsSheet(s: Sess): string[][] {
+  const now = workingStudents(s)
+  // How many of each place each person had in the school's roster (a fixture can hold the same place twice).
+  const school = new Map<string, number>()
+  for (const x of s.config.baseline?.students ?? []) school.set(`${x.memberId}|${x.date}|${x.shiftId}|${x.requirementId}`, (school.get(`${x.memberId}|${x.date}|${x.shiftId}|${x.requirementId}`) ?? 0) + 1)
+  const fromSchool = (k: string) => {
+    const n = school.get(k) ?? 0
+    if (n > 0) school.set(k, n - 1)
+    return n > 0
+  }
+  const out: string[][] = [['วันที่ (key)', 'วัน', 'ชื่อ', 'เวลา', 'จุด', 'แลกแล้ว']]
+  const sorted = [...now].sort((a, b) => (a.date + a.shiftId + name(s, a.memberId)).localeCompare(b.date + b.shiftId + name(s, b.memberId)))
+  for (const x of sorted) {
+    const shift = s.config.shifts.find((sh) => sh.id === x.shiftId)
+    const job = s.config.jobs.find((j) => j.id === shift?.requirements.find((r) => r.id === x.requirementId)?.jobId)?.name ?? ''
+    out.push([x.date.replace(/-/g, ''), thaiDay(x.date), name(s, x.memberId), shift ? times(shift.start, shift.end) : '', job, fromSchool(`${x.memberId}|${x.date}|${x.shiftId}|${x.requirementId}`) ? '' : CHANGED])
+  }
+  return out
+}
+
 /** Rows as CSV (quoted where needed). */
 export function toCsv(rows: string[][]): string {
   const cell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)

@@ -362,6 +362,12 @@ test('the sheet for Google Sheets: the school’s layout week by week, traded ce
   assert.equal(people.length, 1 + 6)
   assert.match(people.find((r) => r[2] === s.config.members.find((m) => m.id === a.memberId)!.name)![10], /แลก/)
   assert.match(tradesSheet(s)[1][1], /แลกแล้ว/)
+  // One row per shift, with a numeric date key; the traded ones marked.
+  const { shiftsSheet } = await import('./sheet.ts')
+  const rows = shiftsSheet(s)
+  assert.equal(rows.length, 1 + base.length)
+  assert.match(rows[1][0], /^\d{8}$/)
+  assert.equal(rows.filter((r) => r[5] === CHANGED).length, 2)
   assert.equal(toCsv([['a,b', 'say "hi"', 'x\ny']]), '"a,b","say ""hi""","x\ny"\r\n')
 })
 

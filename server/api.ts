@@ -3,7 +3,7 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import express, { type Request, type Response, type NextFunction } from 'express'
 import { isDate } from '../src/shared/dates.ts'
-import { boardSheet, peopleSheet, rosterSheet, toCsv, tradesSheet } from '../src/shared/sheet.ts'
+import { boardSheet, peopleSheet, rosterSheet, shiftsSheet, toCsv, tradesSheet } from '../src/shared/sheet.ts'
 import { actOnSwap, actOnTrade, closePost, postTrade, proposeTrade, recordTrade, suggestTrades, type TradeAction, addConcern, addNote, createJoin, removeConcern, removeReply, replyConcern, resolveConcern, visibleConcerns, voteConcern, decideJoin, OpError, readNote, removeArrangement, removeNote, requestSwap, saveArrangement, saveFeedback, saveResponse, visibleFeedback, visibleNotes, visibleResponses, visibleChanges, type SwapAction } from '../src/shared/ops.ts'
 import {
   ANY_SHIFT,
@@ -719,7 +719,7 @@ export function createApi(opts: ApiOptions) {
       if (!s.config.baseline) throw new HttpError(404, 'Only for a roster that starts from the school’s')
       const tab = String(req.query.tab ?? 'roster')
       const seen = { ...s, responses: visibleResponses(s, { isHost: false, memberId: null }) }
-      const rows = tab === 'people' ? peopleSheet(seen) : tab === 'trades' ? tradesSheet(seen) : tab === 'board' ? boardSheet(seen) : rosterSheet(seen, tab === 'projected')
+      const rows = tab === 'people' ? peopleSheet(seen) : tab === 'trades' ? tradesSheet(seen) : tab === 'board' ? boardSheet(seen) : tab === 'shifts' ? shiftsSheet(seen) : rosterSheet(seen, tab === 'projected')
       res.set('Cache-Control', 'no-store')
       res.type('text/csv; charset=utf-8').send(toCsv(rows))
     }),

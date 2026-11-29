@@ -339,7 +339,7 @@ for (const [kind, makeStore] of stores) {
       assert.deepEqual(saved.session.config.minShifts, [{ jobId: 'er', min: 1 }, { jobId: 'er', shiftId: 'd', min: 50 }], 'unknown places and empty kinds dropped, capped')
       const m = (await call('POST', `/sessions/${code}/claim`, { body: { memberId: 'm', pin: '1234' } })).body.memberToken as string
       await call('PUT', `/sessions/${code}/responses/m`, { body: { note: 'secret note' }, bearer: m })
-      for (const tab of ['roster', 'people', 'trades', 'board']) {
+      for (const tab of ['roster', 'people', 'trades', 'board', 'shifts']) {
         const res = await fetch(`${base}/sessions/${code}/sheet.csv?tab=${tab}`)
         assert.equal(res.status, 200)
         assert.match(res.headers.get('content-type') ?? '', /text\/csv/)
