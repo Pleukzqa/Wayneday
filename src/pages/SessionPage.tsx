@@ -120,7 +120,40 @@ function Announcements({ session, me, go }: { session: SessionProps['session']; 
   const open = session.swaps.filter((s) => s.status === 'open')
   const agreed = session.swaps.filter((s) => s.status === 'agreed')
   const joins = session.joinRequests.filter((r) => r.status === 'pending')
-  const items: { key: string; text: string; tab: Tab; action: string; target?: string; icon?: string }[] = []
+  const items: { key: string; text: string; tab: Tab; action: string; target?: string; icon?: string; seen?: () => void }[] = []
+  // Trades made by themselves (everyone in them approved) since I last looked: hosts see all, others their own.
+  const seenKey = `wayneday:trades-seen:${session.code}:${me.memberId ?? 'host'}`
+  const [seenAt, setSeenAt] = useState(() => {
+    try {
+      return Number(localStorage.getItem(seenKey) ?? 0)
+    } catch {
+      return 0
+    }
+  })
+  const made = (session.trades ?? []).filter(
+    (x) => x.status === 'done' && x.auto && (x.resolvedAt ?? 0) > seenAt && (me.isHost || x.moves.some((m) => m.memberId === me.memberId)),
+  )
+  if (made.length) {
+    const last = Math.max(...made.map((x) => x.resolvedAt ?? 0))
+    items.push({
+      key: 'trades-made',
+      icon: '🎉',
+      text: me.isHost
+        ? t('{n} trade(s) made: everyone in them approved. You can undo one if needed.', { n: made.length })
+        : t('{n} of your trades went through: everyone approved', { n: made.length }),
+      tab: 'roster',
+      action: t('See them'),
+      target: 'trades',
+      seen: () => {
+        setSeenAt(last)
+        try {
+          localStorage.setItem(seenKey, String(last))
+        } catch {
+          // this tab only
+        }
+      },
+    })
+  }
   if (me.memberId && !session.config.baseline && session.schedule?.status === 'final' && !session.feedback.some((f) => f.memberId === me.memberId)) {
     items.push({ key: 'feedback', icon: '⭐', text: t('The roster is final — tell the host how it went'), tab: 'roster', action: t('Give feedback'), target: 'feedback' })
   }
@@ -142,7 +175,7 @@ function Announcements({ session, me, go }: { session: SessionProps['session']; 
   if (forMe.length) items.push({ key: 'trades-me', icon: '🔁', text: t('{n} trade(s) waiting for your approval', { n: forMe.length }), tab: 'roster', action: t('See them'), target: 'trades' })
   const toApprove = trades.filter((x) => x.status === 'agreed')
   if (me.isHost && toApprove.length) {
-    items.push({ key: 'trades-host', icon: '🔁', text: t('{n} trade(s) approved by everyone, waiting for you to confirm', { n: toApprove.length }), tab: 'roster', action: t('Review'), target: 'trades' })
+    items.push({ key: 'trades-host', icon: '🔁', text: t('{n} trade(s) approved by everyone, waiting for you to make them', { n: toApprove.length }), tab: 'roster', action: t('Review'), target: 'trades' })
   }
   if (me.isHost && joins.length) items.push({ key: 'joins', text: t('{names} asked to join', { names: joins.map((j) => j.name).join(', ') }), tab: 'setup', action: t('Review') })
   if (!items.length) return null
@@ -154,6 +187,7 @@ function Announcements({ session, me, go }: { session: SessionProps['session']; 
           <button
             className="link"
             onClick={() => {
+              i.seen?.()
               go(i.tab)
               setTimeout(() => document.getElementById(i.target ?? (i.tab === 'roster' ? 'swaps' : 'root'))?.scrollIntoView({ behavior: 'smooth' }), 50)
             }}
@@ -272,7 +306,7 @@ function NextSteps({ session, go }: { session: SessionProps['session']; go: (t: 
     { done: trades.length > 0, text: t('Make the roster and recommend the trades'), tab: 'roster' },
     {
       done: trades.some((x) => x.status === 'done') && waiting === 0,
-      text: waiting ? t('Confirm the trades everyone approved ({n} waiting)', { n: waiting }) : t('Confirm the trades everyone approved'),
+      text: waiting ? t('Make the trades everyone approved ({n} waiting)', { n: waiting }) : t('Trades are made as soon as everyone approves: check them, undo one if needed'),
       tab: 'roster',
     },
     { done: Boolean(session.schedule), text: t('Publish the roster for everyone to see'), tab: 'roster' },

@@ -527,14 +527,17 @@ export interface TradeProposal {
   moves: { memberId: string; from: StudentAssignment; to: StudentAssignment }[]
   /** Who in it has agreed. */
   agreed: string[]
-  /** 'suggested' → everyone agreed ('agreed') → a host applied it ('done'); or someone said no ('declined'), or the
-   * roster changed so it no longer fits ('stale'). */
-  status: 'suggested' | 'agreed' | 'done' | 'declined' | 'stale'
+  /** 'suggested' → made as soon as everyone agreed ('done'; 'agreed' only for trades agreed before that, which a host
+   * makes); or someone said no ('declined'), the roster changed so it no longer fits ('stale'), or a host undid it
+   * after it was made ('undone'). */
+  status: 'suggested' | 'agreed' | 'done' | 'declined' | 'stale' | 'undone'
   declinedBy?: string
   /** Who proposed it (a member id, or 'host'); none = Wayneday's suggestion sent by a host. */
   by?: string
   /** Made in person and recorded by a host (done without anyone agreeing in Wayneday). */
   inPerson?: boolean
+  /** Made automatically when the last person in it approved (hosts are told, and can undo it). */
+  auto?: boolean
   createdAt: number
   resolvedAt?: number
 }

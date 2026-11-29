@@ -941,7 +941,7 @@ function TradeStatus({ trade, me, names, act, busy }: { trade: TradeProposal; me
   return (
     <span className="small row wrap">
       <span>
-        {from} · {trade.status === 'agreed' ? t('Everyone approved — waiting for a host to confirm') : t('Waiting for {names} to approve', { names: waiting.join(', ') })}
+        {from} · {trade.status === 'agreed' ? t('Everyone approved — waiting for a host to make it') : t('Waiting for {names} to approve', { names: waiting.join(', ') })}
       </span>
       {mine && trade.status === 'suggested' && !iAgreed && (
         <>
@@ -1048,16 +1048,16 @@ export function TradesCard({ code, session, me, mutate }: SessionProps) {
       setError((e as Error).message)
     }
   }
-  const order = { agreed: 0, suggested: 1, done: 2, declined: 3, stale: 4 }
+  const order = { agreed: 0, suggested: 1, done: 2, undone: 3, declined: 4, stale: 5 }
   const list = [...all].sort((a, b) => order[a.status] - order[b.status] || b.createdAt - a.createdAt)
   const agreed = list.filter((x) => x.status === 'agreed')
   return (
     <section className="card trades" id="trades">
       <h2>🔁 {me.isHost ? t('Trades') : t('Your trades to approve')}</h2>
-      <p className="muted small">{t('A trade happens only when everyone in it approves it and a host confirms. ⭐ Wayneday’s are strong recommendations, nothing more: approve the ones you want, say no thanks to the rest.')}</p>
+      <p className="muted small">{t('A trade is made as soon as everyone in it approves it: the roster, each person’s shifts and the Google Sheet change at once, and hosts are told. ⭐ Wayneday’s are strong recommendations, nothing more: approve the ones you want, say no thanks to the rest.')}</p>
       {me.isHost && agreed.length > 1 && (
         <button type="button" className="primary" onClick={async () => { for (const x of agreed) await act(x.id, 'approve') }}>
-          ✅ {t('Confirm all approved ({n})', { n: agreed.length })}
+          ✅ {t('Make all approved ({n})', { n: agreed.length })}
         </button>
       )}
       <ul className="trade-list">
@@ -1084,9 +1084,11 @@ export function TradesCard({ code, session, me, mutate }: SessionProps) {
                 {tr.status === 'suggested'
                   ? t('Waiting for {names} to approve', { names: tr.moves.filter((m) => !tr.agreed.includes(m.memberId)).map((m) => name(m.memberId)).join(', ') })
                   : tr.status === 'agreed'
-                    ? t('Everyone approved — waiting for a host to confirm')
+                    ? t('Everyone approved — waiting for a host to make it')
                     : tr.status === 'done'
-                      ? `✅ ${t('Done — the roster has changed')}`
+                      ? `✅ ${tr.auto ? t('Made — everyone approved it, the roster has changed') : t('Done — the roster has changed')}`
+                      : tr.status === 'undone'
+                        ? `↩️ ${t('Undone by a host — everyone has their shifts back')}`
                       : tr.status === 'declined'
                         ? t('Declined by {name}', { name: tr.declinedBy === 'host' ? t('a host') : name(tr.declinedBy ?? '') })
                         : t('No longer fits the roster')}
@@ -1100,6 +1102,19 @@ export function TradesCard({ code, session, me, mutate }: SessionProps) {
                       💬 {name(m.memberId)}: {note}
                     </p>
                   ))}
+              {me.isHost && tr.status === 'done' && (
+                <div className="row wrap">
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => {
+                      if (window.confirm(t('Undo this trade? Everyone in it gets back the shifts they gave.'))) void act(tr.id, 'undo')
+                    }}
+                  >
+                    ↩️ {t('Undo the trade')}
+                  </button>
+                </div>
+              )}
               {live && (
                 <div className="row wrap">
                   {mine && !iAgreed && (
@@ -1114,7 +1129,7 @@ export function TradesCard({ code, session, me, mutate }: SessionProps) {
                   )}
                   {me.isHost && tr.status === 'agreed' && (
                     <button type="button" className="primary" onClick={() => void act(tr.id, 'approve')}>
-                      ✅ {t('Confirm the trade')}
+                      ✅ {t('Make the trade')}
                     </button>
                   )}
                   {(mine || me.isHost) && (

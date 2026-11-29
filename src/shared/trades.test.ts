@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { adjustRoster, tradesBetween } from './adjust.ts'
 import { blank, schoolGrid } from './fixtures.ts'
 import { configFromImport, readRosterGrid } from './importRoster.ts'
-import { actOnTrade, OpError, suggestTrades, visibleResponses } from './ops.ts'
+import { actOnTrade, OpError, suggestTrades, visibleResponses, workingStudents } from './ops.ts'
 import { DEFAULT_RESPONSE, setMark, type MemberResponse, type PublicSession, type StudentAssignment } from './types.ts'
 
 const resp = (o: Partial<MemberResponse>): MemberResponse => ({ ...DEFAULT_RESPONSE, ...o })
@@ -35,7 +35,7 @@ const swap = (a: StudentAssignment, b: StudentAssignment) => [
   { memberId: b.memberId, from: b, to: { ...a, memberId: b.memberId } },
 ]
 
-test('trades: hosts suggest, everyone in it agrees, a host approves and the roster changes; clashing trades go stale', () => {
+test('trades: hosts suggest, everyone in it agrees, the trade is made at once; clashing trades go stale; a host can undo it', () => {
   const s = school()
   const st = s.schedule!.students
   const [a, b] = [st[0], st.find((x) => x.memberId !== st[0].memberId && x.date !== st[0].date)!]
@@ -47,10 +47,10 @@ test('trades: hosts suggest, everyone in it agrees, a host approves and the rost
   assert.throws(() => actOnTrade(s, as(c.memberId), t1.id, 'agree'), OpError, 'not in it')
   actOnTrade(s, as(a.memberId), t1.id, 'agree')
   assert.equal(t1.status, 'suggested')
+  assert.throws(() => actOnTrade(s, host, t1.id, 'undo'), OpError, 'not made yet')
   actOnTrade(s, as(b.memberId), t1.id, 'agree')
-  assert.equal(t1.status, 'agreed')
-  actOnTrade(s, host, t1.id, 'approve')
-  assert.equal(t1.status, 'done')
+  assert.equal(t1.status, 'done', 'everyone approved: made without a host')
+  assert.equal(t1.auto, true)
   const now = s.schedule!.students
   assert.ok(now.some((x) => x.memberId === a.memberId && x.date === b.date && x.shiftId === b.shiftId))
   assert.ok(now.some((x) => x.memberId === b.memberId && x.date === a.date && x.shiftId === a.shiftId))
@@ -61,6 +61,39 @@ test('trades: hosts suggest, everyone in it agrees, a host approves and the rost
   actOnTrade(s, as(c.memberId), t3.id, 'decline')
   assert.equal(t3.status, 'declined')
   assert.deepEqual(s.trades!.map((x) => x.status).sort(), ['declined', 'done', 'stale'])
+  // A host overrides it: everyone gets back what they gave.
+  assert.throws(() => actOnTrade(s, as(a.memberId), t1.id, 'undo'), OpError, 'only hosts undo')
+  actOnTrade(s, host, t1.id, 'undo')
+  assert.equal(t1.status, 'undone')
+  const key = (x: StudentAssignment) => `${x.memberId}|${x.date}|${x.shiftId}|${x.requirementId}`
+  assert.deepEqual(s.schedule!.students.map(key).sort(), st.map(key).sort())
+  assert.deepEqual(workingStudents(s).map(key).sort(), st.map(key).sort())
+  assert.throws(() => actOnTrade(s, host, t1.id, 'undo'), OpError, 'already undone')
+})
+
+test('undoing a trade: refused once its shifts were traded on, until the later trade is undone', () => {
+  const s = school()
+  const st = s.schedule!.students
+  const a = st[0]
+  const on = (id: string, date: string) => st.some((x) => x.memberId === id && x.date === date)
+  const b = st.find((x) => x.memberId !== a.memberId && x.date !== a.date && !on(x.memberId, a.date) && !on(a.memberId, x.date))!
+  const [t1] = suggestTrades(s, host, [swap(a, b)])
+  actOnTrade(s, as(a.memberId), t1.id, 'agree')
+  actOnTrade(s, as(b.memberId), t1.id, 'agree')
+  assert.equal(t1.status, 'done')
+  // b now holds a's shift and trades it on to c.
+  const got = workingStudents(s).find((x) => x.memberId === b.memberId && x.date === a.date && x.shiftId === a.shiftId)!
+  const mine = workingStudents(s).filter((x) => x.memberId === b.memberId).map((x) => x.date)
+  const c = workingStudents(s).find((x) => x.memberId !== a.memberId && x.memberId !== b.memberId && !mine.includes(x.date) && !on(x.memberId, got.date))!
+  const [t2] = suggestTrades(s, host, [swap(got, c)])
+  actOnTrade(s, as(b.memberId), t2.id, 'agree')
+  actOnTrade(s, as(c.memberId), t2.id, 'agree')
+  assert.equal(t2.status, 'done')
+  assert.throws(() => actOnTrade(s, host, t1.id, 'undo'), OpError, 'traded on since')
+  actOnTrade(s, host, t2.id, 'undo')
+  actOnTrade(s, host, t1.id, 'undo')
+  const key = (x: StudentAssignment) => `${x.memberId}|${x.date}|${x.shiftId}|${x.requirementId}`
+  assert.deepEqual(workingStudents(s).map(key).sort(), st.map(key).sort())
 })
 
 test('notes are private to the person and the hosts', () => {
@@ -180,7 +213,6 @@ test('everyone answers and trades on the school’s roster in Setup (with approv
   const [tr] = suggestTrades(s, host, [swap(a, b)])
   actOnTrade(s, as(a.memberId), tr.id, 'agree')
   actOnTrade(s, as(b.memberId), tr.id, 'agree')
-  actOnTrade(s, host, tr.id, 'approve')
   const now = workingStudents(s)
   assert.ok(now.some((x) => x.memberId === a.memberId && x.date === b.date && x.shiftId === b.shiftId))
   assert.ok(s.schedule!.students.some((x) => x.memberId === a.memberId && x.date === b.date && x.shiftId === b.shiftId))
@@ -191,7 +223,6 @@ test('everyone answers and trades on the school’s roster in Setup (with approv
   const [tr2] = suggestTrades(s, host, [swap(c, d)])
   actOnTrade(s, as(c.memberId), tr2.id, 'agree')
   actOnTrade(s, as(d.memberId), tr2.id, 'agree')
-  actOnTrade(s, host, tr2.id, 'approve')
   assert.equal(tr2.status, 'done')
   assert.ok(workingStudents(s).some((x) => x.memberId === p.memberId && x.date === d.date && x.shiftId === d.shiftId))
   assert.equal(s.schedule, null, 'nothing was published')
@@ -255,7 +286,7 @@ test('trade finder: the shift I’d like instead — a straight swap against the
   assert.match(why.why ?? '', /✕/)
 })
 
-test('proposing a trade: the person proposing has agreed, the others answer, a host approves; Wayneday’s resend keeps it', async () => {
+test('proposing a trade: the person proposing has agreed, the others answer, then it’s made; Wayneday’s resend keeps it', async () => {
   const { findTradesFor } = await import('./adjust.ts')
   const { proposeTrade } = await import('./ops.ts')
   const s = school()
@@ -274,9 +305,7 @@ test('proposing a trade: the person proposing has agreed, the others answer, a h
   suggestTrades(s, host, [])
   assert.ok(s.trades!.includes(tr), 'a resend of Wayneday’s suggestions keeps proposals')
   actOnTrade(s, as(other), tr.id, 'agree')
-  assert.equal(tr.status, 'agreed')
-  actOnTrade(s, host, tr.id, 'approve')
-  assert.equal(tr.status, 'done')
+  assert.equal(tr.status, 'done', 'made once the other approves')
 })
 
 test('spread out: with a premade roster it counts only for someone who chose it', async () => {
@@ -327,7 +356,6 @@ test('the sheet for Google Sheets: the school’s layout week by week, traded ce
   assert.equal(marked(before), 0, 'nothing traded yet')
   actOnTrade(s, as(a.memberId), tr.id, 'agree')
   actOnTrade(s, as(b.memberId), tr.id, 'agree')
-  actOnTrade(s, host, tr.id, 'approve')
   const after = rosterSheet(s)
   assert.equal(marked(after), 4, 'two cells each for the two people')
   const people = peopleSheet(s)

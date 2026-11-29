@@ -1002,7 +1002,7 @@ export function createApi(opts: ApiOptions) {
     '/sessions/:code/trades/:id',
     handle((req) => {
       const action = str((req.body as { action?: unknown })?.action, 20)
-      if (!['agree', 'unagree', 'decline', 'approve'].includes(action)) throw new HttpError(400, 'Unknown action')
+      if (!['agree', 'unagree', 'decline', 'approve', 'undo'].includes(action)) throw new HttpError(400, 'Unknown action')
       return mutate(req, code(req), (s, me) => {
         actOnTrade(s, me, String(req.params.id), action as TradeAction)
       })

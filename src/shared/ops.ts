@@ -532,6 +532,10 @@ export function proposeTrade(s: PublicSession, actor: Actor, moves: TradeProposa
   if (mine) tr.agreed = [...new Set([...tr.agreed, actor.memberId!])]
   tr.status = tr.moves.every((m) => tr.agreed.includes(m.memberId)) ? 'agreed' : 'suggested'
   if (!same) s.trades = [...(s.trades ?? []), tr].slice(-300)
+  if (tr.status === 'agreed') {
+    tr.auto = true
+    makeTrade(s, tr)
+  }
   return tr
 }
 
@@ -565,7 +569,46 @@ export function recordTrade(s: PublicSession, actor: Actor, moves: TradeProposal
   return tr
 }
 
-export type TradeAction = 'agree' | 'unagree' | 'decline' | 'approve'
+export type TradeAction = 'agree' | 'unagree' | 'decline' | 'approve' | 'undo'
+
+/**
+ * Make a trade: on the roster everyone answers on (the school's with approved trades) and on the published roster
+ * when it fits there; trades that no longer fit go stale. False when the roster changed so it can't be made.
+ */
+function makeTrade(s: PublicSession, tr: TradeProposal): boolean {
+  if (!withTrade(workingStudents(s), tr.moves)) {
+    tr.status = 'stale'
+    tr.resolvedAt = Date.now()
+    return false
+  }
+  tr.status = 'done'
+  tr.resolvedAt = Date.now()
+  const sched = s.schedule
+  const published = sched && withTrade(sched.students, tr.moves)
+  if (sched && published) {
+    s.schedule = { ...sched, students: published, presenters: sched.presenters.map((p) => ({ ...p })) }
+    // A presentation drawn from a traded shift goes with it (between the two in a two-way trade).
+    if (tr.moves.length === 2) {
+      followShifts(s.config, [...sched.assignments, ...sched.students], [...s.schedule.assignments, ...s.schedule.students], s.schedule.presenters, [tr.moves[0].memberId, tr.moves[1].memberId], sched.pinned)
+    }
+  }
+  staleOthers(s)
+  return true
+}
+
+/** Open trades that touch a shift that just moved no longer fit. */
+function staleOthers(s: PublicSession) {
+  const now = { assignments: [], students: workingStudents(s), presenters: [] }
+  for (const o of s.trades ?? []) {
+    if ((o.status === 'suggested' || o.status === 'agreed') && !tradeFits(now, o.moves)) {
+      o.status = 'stale'
+      o.resolvedAt = Date.now()
+    }
+  }
+}
+
+/** The moves that undo a trade: everyone gives back what they took and takes back what they gave. */
+const reverse = (moves: TradeProposal['moves']) => moves.map((m) => ({ memberId: m.memberId, from: { ...m.to, memberId: m.memberId }, to: { ...m.from, memberId: m.memberId } }))
 
 export function actOnTrade(s: PublicSession, actor: Actor, id: string, action: TradeAction) {
   const tr = (s.trades ?? []).find((x) => x.id === id)
@@ -579,6 +622,11 @@ export function actOnTrade(s: PublicSession, actor: Actor, id: string, action: T
       if (!live) throw new OpError(409, 'This trade is closed')
       tr.agreed = action === 'agree' ? [...new Set([...tr.agreed, actor.memberId!])] : tr.agreed.filter((x) => x !== actor.memberId)
       tr.status = tr.moves.every((m) => tr.agreed.includes(m.memberId)) ? 'agreed' : 'suggested'
+      // Everyone in it approved: it's made at once (hosts are told, and can undo it).
+      if (tr.status === 'agreed') {
+        tr.auto = true
+        if (!makeTrade(s, tr)) throw new OpError(409, 'The roster changed since this trade was suggested; it can no longer be made')
+      }
       return
     case 'decline':
       if (!mine && !actor.isHost) throw new OpError(403, 'This trade isn’t yours')
@@ -588,34 +636,24 @@ export function actOnTrade(s: PublicSession, actor: Actor, id: string, action: T
       tr.resolvedAt = Date.now()
       return
     case 'approve': {
+      // Trades agreed before they were made automatically (or by everyone at once): a host makes them.
       if (!actor.isHost) throw new OpError(403, 'Only the host can approve trades')
       if (tr.status !== 'agreed') throw new OpError(409, 'Everyone in the trade needs to agree first')
-      // It's made on the roster everyone answers on (the school's with approved trades)…
-      if (!withTrade(workingStudents(s), tr.moves)) {
-        tr.status = 'stale'
-        tr.resolvedAt = Date.now()
-        throw new OpError(409, 'The roster changed since this trade was agreed; it can no longer be applied')
-      }
-      tr.status = 'done'
+      if (!makeTrade(s, tr)) throw new OpError(409, 'The roster changed since this trade was agreed; it can no longer be applied')
+      return
+    }
+    case 'undo': {
+      // A host overrides a trade that was made: everyone gets back what they gave, if nobody traded those shifts on.
+      if (!actor.isHost) throw new OpError(403, 'Only a host can undo a trade')
+      if (tr.status !== 'done') throw new OpError(409, 'Only a trade that was made can be undone')
+      const back = reverse(tr.moves)
+      if (!withTrade(workingStudents(s), back)) throw new OpError(409, 'Someone has traded these shifts on since; undo that trade first')
+      tr.status = 'undone'
       tr.resolvedAt = Date.now()
-      // …and on the published roster too, when there is one it fits.
       const sched = s.schedule
-      const published = sched && withTrade(sched.students, tr.moves)
-      if (sched && published) {
-        s.schedule = { ...sched, students: published, presenters: sched.presenters.map((p) => ({ ...p })) }
-        // A presentation drawn from a traded shift goes with it (between the two in a two-way trade).
-        if (tr.moves.length === 2) {
-          followShifts(s.config, [...sched.assignments, ...sched.students], [...s.schedule.assignments, ...s.schedule.students], s.schedule.presenters, [tr.moves[0].memberId, tr.moves[1].memberId], sched.pinned)
-        }
-      }
-      // Other open trades that touch a shift that just moved no longer fit.
-      const now = { assignments: [], students: workingStudents(s), presenters: [] }
-      for (const o of s.trades ?? []) {
-        if ((o.status === 'suggested' || o.status === 'agreed') && !tradeFits(now, o.moves)) {
-          o.status = 'stale'
-          o.resolvedAt = Date.now()
-        }
-      }
+      const published = sched && withTrade(sched.students, back)
+      if (sched && published) s.schedule = { ...sched, students: published, presenters: sched.presenters.map((p) => ({ ...p })) }
+      staleOthers(s)
       return
     }
   }

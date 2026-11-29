@@ -117,7 +117,7 @@ export function peopleSheet(s: Sess): string[][] {
 
 /** Every trade with its status, newest first; and, at the end, how the roster on the way differs from the school's. */
 export function tradesSheet(s: Sess): string[][] {
-  const STATUS = { suggested: 'รอทุกคนยืนยัน', agreed: 'ทุกคนยืนยันแล้ว รอผู้จัดอนุมัติ', done: 'แลกแล้ว', declined: 'ไม่แลก', stale: 'ใช้ไม่ได้แล้ว' }
+  const STATUS = { suggested: 'รอทุกคนยืนยัน', agreed: 'ทุกคนยืนยันแล้ว รอผู้จัดอนุมัติ', done: 'แลกแล้ว', declined: 'ไม่แลก', stale: 'ใช้ไม่ได้แล้ว', undone: 'ผู้จัดยกเลิกการแลกแล้ว' }
   const MATCH = { full: '🟢 ตรงกันเต็ม', partial: '🟡 บางส่วน', none: '⚪ ไม่ตรง', unknown: '❔ ไม่ทราบ' }
   const out: string[][] = [['#', 'สถานะ', 'การแลก', 'ตกลงแล้ว', 'เสนอโดย', 'ตรงกัน']]
   const list = [...(s.trades ?? [])].sort((a, b) => b.createdAt - a.createdAt)

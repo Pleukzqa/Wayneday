@@ -7,7 +7,7 @@ import type { SessionProps } from './props.ts'
 type Tab = 'setup' | 'availability' | 'roster'
 type Page = { icon: string; title: string; intro?: string; lines: [string, string][]; go?: { tab: Tab; label: string } }
 
-const KEY = 'wayneday:trade-guide:v1'
+const KEY = 'wayneday:trade-guide:v2'
 
 function pages(host: boolean): Page[] {
   const student: Page[] = [
@@ -19,7 +19,7 @@ function pages(host: boolean): Page[] {
         ['📝', t('Tell Wayneday which shifts you want out, in, or to keep')],
         ['⭐', t('Approve the trades Wayneday recommends, or say no thanks')],
         ['🔎', t('Find a trade yourself for any shift')],
-        ['✅', t('Everyone approves, a host confirms: the roster changes')],
+        ['✅', t('Everyone approves: the trade is made at once')],
       ],
     },
     {
@@ -70,8 +70,9 @@ function pages(host: boolean): Page[] {
       title: t('Step 4 · The trade happens'),
       lines: [
         ['👍', t('Everyone in the trade approves it')],
-        ['👑', t('A host confirms it')],
-        ['🔄', t('The roster changes for everyone (↺ marks what changed)')],
+        ['🎉', t('It’s made at once: the roster, your shifts and the Google Sheet change (↺ marks what changed)')],
+        ['👑', t('Hosts are told, and can undo a trade if it can’t stand')],
+        ['⏳', t('Shifts in a trade waiting for approval are locked, so no other trade can contradict it')],
         ['🚫', t('A trade that no longer fits (one of its shifts moved) closes by itself')],
         ['📅', t('When you’re done, add your shifts to your calendar')],
       ],
@@ -88,7 +89,7 @@ function pages(host: boolean): Page[] {
         ['🤝', t('Record trades people already made in person')],
         ['🔁', t('Roster: “Make the roster” finds the fewest trades, full matches first')],
         ['⭐', t('Recommend the trades to the people in them')],
-        ['✅', t('Confirm the trades everyone approved')],
+        ['🎉', t('Trades are made as soon as everyone approves; you’re told, and ↩️ can undo one')],
       ],
       go: { tab: 'roster', label: t('Open Roster') },
     },
