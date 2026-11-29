@@ -765,7 +765,7 @@ export function actOnTrade(s: PublicSession, actor: Actor, id: string, action: T
       const back = reverse(tr.moves)
       if (!withTrade(workingStudents(s), back)) throw new OpError(409, 'Someone has traded these shifts on since; undo that trade first')
       tr.status = 'undone'
-      tr.resolvedAt = Date.now()
+      tr.undoneAt = Date.now()
       const sched = s.schedule
       const published = sched && withTrade(sched.students, back)
       if (sched && published) s.schedule = { ...sched, students: published, presenters: sched.presenters.map((p) => ({ ...p })) }

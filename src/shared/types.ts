@@ -543,6 +543,8 @@ export interface TradeProposal {
   inPerson?: boolean
   /** Made automatically when the last person in it approved (hosts are told, and can undo it). */
   auto?: boolean
+  /** When a host undid it (resolvedAt stays when it was made). */
+  undoneAt?: number
   createdAt: number
   resolvedAt?: number
 }

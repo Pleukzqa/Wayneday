@@ -234,6 +234,39 @@ export function schoolSheet(s: Sess): string[][] {
   return out
 }
 
+/**
+ * For the school, after a list already sent: only what changed since `since` (ms), oldest first, numbered from
+ * `from` — each trade made since then (a trade of three or more as swaps in turn: 21.1, 21.2 …), and a trade made
+ * before that was undone since (so the school can put it back).
+ */
+export function schoolSinceSheet(s: Sess, since: number, from = 1): string[][] {
+  const bkk = (ms: number) => {
+    const d = new Date(ms + 7 * 3600_000)
+    return `${d.getUTCDate()}/${d.getUTCMonth() + 1} ${String(d.getUTCHours()).padStart(2, '0')}.${String(d.getUTCMinutes()).padStart(2, '0')}`
+  }
+  type Ev = { at: number; lines: string[] }
+  const events: Ev[] = []
+  for (const tr of s.trades ?? []) {
+    const made = tr.resolvedAt ?? 0
+    if (tr.status === 'done' && made > since) {
+      events.push({ at: made, lines: schoolRequests(s.config, [{ moves: tr.moves }])[0].lines })
+    }
+    // Sent already (made before), undone since: ask the school to put it back.
+    if (tr.status === 'undone' && made <= since && (tr.undoneAt ?? 0) > since) {
+      events.push({ at: tr.undoneAt!, lines: schoolRequests(s.config, [{ moves: tr.moves }])[0].lines.map((l) => `ยกเลิกการแลก (กลับเป็นเหมือนเดิม): ${l}`) })
+    }
+  }
+  events.sort((a, b) => a.at - b.at)
+  const out: string[][] = [['#', `การแลกใหม่หลัง ${bkk(since)} (ยังไม่ได้ส่งคณะ) เรียงตามเวลา`, 'แลกเมื่อ']]
+  events.forEach((e, i) => {
+    const n = from + i
+    if (e.lines.length === 1) out.push([String(n), e.lines[0], bkk(e.at)])
+    else e.lines.forEach((l, k) => out.push([`${n}.${k + 1}`, l, k === 0 ? bkk(e.at) : '']))
+  })
+  if (!events.length) out.push(['', 'ยังไม่มีการแลกใหม่', ''])
+  return out
+}
+
 /** Rows as CSV (quoted where needed). */
 export function toCsv(rows: string[][]): string {
   const cell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)

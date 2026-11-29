@@ -659,3 +659,26 @@ test('the summary for the school: one swap per line; a three-way trade as swaps 
   }
   assert.deepEqual([holds.get(a.memberId), holds.get(b.memberId), holds.get(c.memberId)], ['b', 'c', 'a'])
 })
+
+test('the school summary after a list already sent: only trades since then, oldest first, numbered on; an undone sent trade is a cancellation', async () => {
+  const { schoolSinceSheet } = await import('./sheet.ts')
+  const s = school()
+  s.schedule = null
+  const base = s.config.baseline!.students
+  const on = (id: string, date: string) => base.some((x) => x.memberId === id && x.date === date)
+  const a = base[0]
+  const b = base.find((x) => x.memberId !== a.memberId && x.date !== a.date && !on(x.memberId, a.date) && !on(a.memberId, x.date))!
+  const [t1] = suggestTrades(s, host, [swap(a, b)])
+  actOnTrade(s, as(a.memberId), t1.id, 'agree')
+  actOnTrade(s, as(b.memberId), t1.id, 'agree')
+  t1.resolvedAt = 1000
+  assert.deepEqual(schoolSinceSheet(s, 2000, 21).slice(1).map((r) => r[1]), ['ยังไม่มีการแลกใหม่'], 'sent already')
+  const later = schoolSinceSheet(s, 500, 21)
+  assert.equal(later[1][0], '21')
+  assert.match(later[1][1], /ขอแลกเวรกับ/)
+  // Undone after the list was sent: a cancellation line.
+  actOnTrade(s, host, t1.id, 'undo')
+  const undone = schoolSinceSheet(s, 2000, 21)
+  assert.match(undone[1][1], /^ยกเลิกการแลก/)
+  assert.equal(t1.resolvedAt, 1000, 'when it was made stays')
+})
