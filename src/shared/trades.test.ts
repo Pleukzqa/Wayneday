@@ -637,3 +637,25 @@ test('minimum shifts of a kind: no trade takes anyone below it, Make the roster 
   assert.equal(idea.moves[0].to.requirementId, 'er-trauma')
   assert.equal(idea.moves[1].to.requirementId, 'er-nont')
 })
+
+test('the summary for the school: one swap per line; a three-way trade as swaps in turn that end the same way', async () => {
+  const { schoolRequests } = await import('./sheet.ts')
+  const s = school()
+  const base = s.config.baseline!.students
+  const [a, b, c] = ['tx101', 'tx103', 'tx105'].map((id) => base.find((x) => x.memberId === id && x.date !== '2026-12-07' && x.date !== '2026-12-10')!)
+  const move = (x: StudentAssignment, y: StudentAssignment) => ({ memberId: x.memberId, from: x, to: { ...y, memberId: x.memberId } })
+  const sets = schoolRequests(s.config, [{ moves: [move(a, b), move(b, a)] }, { moves: [move(a, b), move(b, c), move(c, a)] }])
+  assert.equal(sets[0].lines.length, 1)
+  assert.match(sets[0].lines[0], /^.+ อยู่เวร ER-\S+ \S+ \d+ \S+ \d\d\.\d\d-\d\d\.\d\d ขอแลกเวรกับ .+ อยู่เวร /)
+  assert.equal(sets[1].lines.length, 2, 'three people: two swaps')
+  // Made in turn, the swaps leave everyone with what the three-way trade gives them.
+  const name = (id: string) => s.config.members.find((m) => m.id === id)!.name
+  const holds = new Map([[a.memberId, 'a'], [b.memberId, 'b'], [c.memberId, 'c']])
+  for (const l of sets[1].lines) {
+    const [x, y] = [...holds.keys()].filter((id) => l.includes(name(id))).sort((p, q) => l.indexOf(name(p)) - l.indexOf(name(q)))
+    const hx = holds.get(x)!
+    holds.set(x, holds.get(y)!)
+    holds.set(y, hx)
+  }
+  assert.deepEqual([holds.get(a.memberId), holds.get(b.memberId), holds.get(c.memberId)], ['b', 'c', 'a'])
+})

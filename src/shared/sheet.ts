@@ -1,9 +1,9 @@
 // A premade roster as plain tables for a Google Sheet to pull in live (=IMPORTDATA of the session's sheet.csv):
 // the roster in the school's layout, each person's view, and the trades. In Thai, like the school's sheets.
 
-import { schoolTable, tradeMatch, tradesBetween } from './adjust.ts'
+import { schoolTable, tradeMatch, tradesBetween, type Trade } from './adjust.ts'
 import { shiftPoints } from './calendar.ts'
-import { markOn, CANT, type PublicSession, type StudentAssignment } from './types.ts'
+import { markOn, CANT, type PublicSession, type SessionConfig, type StudentAssignment } from './types.ts'
 import { plannedStudents, postDone, projectedStudents, workingStudents } from './ops.ts'
 import { placeKey } from './students.ts'
 
@@ -188,6 +188,49 @@ export function shiftsSheet(s: Sess): string[][] {
     const job = s.config.jobs.find((j) => j.id === shift?.requirements.find((r) => r.id === x.requirementId)?.jobId)?.name ?? ''
     out.push([x.date.replace(/-/g, ''), thaiDay(x.date), name(s, x.memberId), shift ? times(shift.start, shift.end) : '', job, fromSchool(`${x.memberId}|${x.date}|${x.shiftId}|${x.requirementId}`) ? '' : CHANGED])
   }
+  return out
+}
+
+/**
+ * The changes from the school's roster as the school asks for them, one swap per line: "[name] อยู่เวร [place] [day]
+ * [time] ขอแลกเวรกับ [name] อยู่เวร …". A trade of three or more people is written as person-to-person swaps made in
+ * turn that end the same way (the first person swaps with the second, the second then swaps what they got with the
+ * third, and so on), kept together as one numbered set.
+ */
+export function schoolRequests(config: SessionConfig, trades: Trade[]): { n: number; lines: string[] }[] {
+  const name = (id: string) => config.members.find((m) => m.id === id)?.name ?? '?'
+  const at = (x: StudentAssignment) => {
+    const shift = config.shifts.find((sh) => sh.id === x.shiftId)
+    const job = config.jobs.find((j) => j.id === shift?.requirements.find((r) => r.id === x.requirementId)?.jobId)?.name ?? ''
+    return `${job ? `${job} ` : ''}${thaiDay(x.date)} ${shift ? times(shift.start, shift.end) : ''}`.trim()
+  }
+  const line = (a: string, x: StudentAssignment, b: string, y: StudentAssignment) => `${name(a)} อยู่เวร ${at(x)} ขอแลกเวรกับ ${name(b)} อยู่เวร ${at(y)}`
+  return trades.map((tr, i) => {
+    // Put the moves in order: each one takes what the next one gives.
+    const ordered = [tr.moves[0]]
+    while (ordered.length < tr.moves.length) {
+      const last = ordered[ordered.length - 1]
+      const next = tr.moves.find((m) => !ordered.includes(m) && placeKey(m.from) === placeKey(last.to))
+      if (!next) break
+      ordered.push(next)
+    }
+    if (ordered.length !== tr.moves.length) return { n: i + 1, lines: tr.moves.map((m) => `${name(m.memberId)} ให้ ${at(m.from)} รับ ${at(m.to)}`) }
+    const first = ordered[0].from
+    return { n: i + 1, lines: ordered.slice(0, -1).map((m, k) => line(m.memberId, first, ordered[k + 1].memberId, ordered[k + 1].from)) }
+  })
+}
+
+/** The swaps to send the school, numbered (a set of swaps for a trade of three or more: 3.1, 3.2 …). */
+export function schoolSheet(s: Sess): string[][] {
+  const school = s.config.baseline?.students ?? []
+  const sets = schoolRequests(s.config, tradesBetween(school, workingStudents(s)))
+  const out: string[][] = [['#', `สรุปการแลกเวร ${s.config.title} (เทียบกับตารางของคณะ)`]]
+  for (const set of sets) {
+    if (set.lines.length === 1) out.push([String(set.n), set.lines[0]])
+    else set.lines.forEach((l, k) => out.push([`${set.n}.${k + 1}`, l]))
+  }
+  if (!sets.length) out.push(['', 'ยังไม่มีการแลก'])
+  out.push(['', ''], ['', `รวม ${sets.length} รายการ · ข้อ x.1, x.2 … คือการแลกหลายคนชุดเดียวกัน เขียนเป็นการแลกทีละคู่ตามลำดับ ได้ผลเหมือนกัน`])
   return out
 }
 

@@ -1,4 +1,5 @@
 // Setup: start from a roster someone else made (the school's), and what matters most when changing it.
+import { schoolRequests } from '../shared/sheet.ts'
 import { useMemo, useState } from 'react'
 import { examNear, shiftsOn } from '../shared/calendar.ts'
 import { changeableFrom, dateRange, shortDate } from '../shared/dates.ts'
@@ -791,7 +792,8 @@ export function SchoolChanges({ config, students, meId }: { config: SessionConfi
   const base = config.baseline
   if (!base) return null
   const trades = tradesBetween(base.students, students)
-  const lines = tradeLines(config, trades)
+  // For the school, in its own wording: one swap per line (a trade of three or more as swaps made in turn: 3.1, 3.2 …).
+  const lines = schoolRequests(config, trades).flatMap((set) => (set.lines.length === 1 ? [`${set.n}. ${set.lines[0]}`] : set.lines.map((l, k) => `${set.n}.${k + 1} ${l}`)))
   const nameOf = (id: string) => (id === meId ? t('you') : (config.members.find((m) => m.id === id)?.name ?? '?'))
   const byPerson = new Map<string, string[]>()
   for (const tr of trades) for (const m of tr.moves) byPerson.set(m.memberId, [...(byPerson.get(m.memberId) ?? []), moveLine(config, tr.moves, m, nameOf)])
@@ -839,11 +841,11 @@ export function SchoolChanges({ config, students, meId }: { config: SessionConfi
           </details>
           <details>
             <summary className="small">{t('As a list for the coordinator')}</summary>
-            <ol className="small">
+            <ul className="small plain-list">
               {lines.map((l) => (
                 <li key={l}>{l}</li>
               ))}
-            </ol>
+            </ul>
           </details>
         </>
       )}
@@ -852,7 +854,7 @@ export function SchoolChanges({ config, students, meId }: { config: SessionConfi
           <button
             type="button"
             onClick={() => {
-              const text = [t('Changes from the school’s roster ({title}):', { title: config.title }), ...lines.map((l, i) => `${i + 1}. ${l}`)].join('\n')
+              const text = [t('Changes from the school’s roster ({title}):', { title: config.title }), ...lines].join('\n')
               void navigator.clipboard?.writeText(text).then(() => {
                 setCopied(true)
                 setTimeout(() => setCopied(false), 2000)

@@ -2478,3 +2478,10 @@ dialog.trade-guide > p {
   border-color: var(--border);
   background: var(--surface-2);
 }
+.plain-list {
+  list-style: none;
+  padding-left: 0;
+}
+.plain-list li {
+  margin: 0.2rem 0;
+}
