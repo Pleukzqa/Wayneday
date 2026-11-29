@@ -598,9 +598,9 @@ export function findTradesFor(
   memberId: string,
   give: StudentAssignment,
   want?: { date: string; shiftId: string },
-  opts: { from?: string; pinned?: string[]; most?: number } = {},
+  opts: { from?: string; pinned?: string[]; most?: number; model?: ReturnType<typeof tradeModel> } = {},
 ): TradeSearch {
-  const model = tradeModel(config, responses, students, { likeForLike: !config.anyKind, from: opts.from, pinned: opts.pinned })
+  const model = opts.model ?? tradeModel(config, responses, students, { likeForLike: !config.anyKind, from: opts.from, pinned: opts.pinned })
   const { studs, cells, owner, levelOf, wants, parts, weigh, canTake, whyNot, fixedWhy, asAssignment, resp } = model
   const most = opts.most ?? 6
   const me = model.pIndex.get(memberId)
@@ -699,6 +699,43 @@ export function findTradesFor(
   const good = swaps.filter(suits)
   const ideas = good.length >= 3 ? good.slice(0, most) : onePer([...good, ...threeWay(others, 3), ...swaps.filter((x) => !suits(x))].sort(byScore)).slice(0, most)
   return { ideas }
+}
+
+/**
+ * Trades that get someone a shift they want, when they haven't said which of theirs to give: each of their shifts that
+ * can change hands is tried for it (straight swaps with the people on it, else three-way), best first.
+ */
+export function findTradesForWant(
+  config: SessionConfig,
+  responses: Record<string, MemberResponse>,
+  students: StudentAssignment[],
+  memberId: string,
+  want: { date: string; shiftId: string },
+  opts: { from?: string; pinned?: string[]; most?: number } = {},
+): TradeSearch {
+  const mine = students.filter((x) => x.memberId === memberId && x.date >= (opts.from ?? '') && !(x.date === want.date && x.shiftId === want.shiftId))
+  // One model for every shift tried (it doesn't change between them).
+  const model = tradeModel(config, responses, students, { likeForLike: !config.anyKind, from: opts.from, pinned: opts.pinned })
+  const ideas: TradeIdea[] = []
+  const asked = new Map<string, NonNullable<TradeSearch['asked']>[number]>()
+  for (const give of mine) {
+    const r = findTradesFor(config, responses, students, memberId, give, want, { ...opts, most: 3, model })
+    if (r.stuck) continue
+    ideas.push(...r.ideas)
+    // Why a straight swap with someone on it doesn't work: kept only when no shift of theirs works with them.
+    for (const a of r.asked ?? []) if (!asked.has(a.memberId) || (a.idea && !asked.get(a.memberId)!.idea)) asked.set(a.memberId, a)
+  }
+  const suits = (x: TradeIdea) => x.fits.slice(1).every((f) => f.fit !== 'against')
+  ideas.sort((x, y) => Number(!suits(x)) - Number(!suits(y)) || MATCH_ORDER[x.match] - MATCH_ORDER[y.match] || x.score - y.score)
+  // One idea per shift given and set of people: the list shows real choices.
+  const seen = new Set<string>()
+  const best = ideas.filter((x) => {
+    const k = `${placeKey(x.moves[0].from)}|${x.moves.map((m) => m.memberId).join()}`
+    if (seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
+  return { ideas: best.slice(0, opts.most ?? 6), asked: [...asked.values()] }
 }
 
 /**

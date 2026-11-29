@@ -1354,4 +1354,9 @@ export const TH: Record<string, string> = {
   "Publish without a review period": "เผยแพร่โดยไม่มีช่วงตรวจ",
   "Once your trades are done, add your shifts to your calendar.": "เมื่อแลกเสร็จแล้ว เพิ่มเวรลงปฏิทินของคุณ",
   "roster published": "เผยแพร่ตารางแล้ว",
+  "Pick a shift to trade out, a shift you want, or both (or tap one in the roster). Wayneday suggests who to trade with and, for a shift you want, which of yours to give, by everyone’s answers; a three-way trade when no swap suits.": "เลือกเวรที่อยากแลกออก เวรที่อยากได้ หรือทั้งสองอย่าง (หรือแตะเวรในตาราง) Wayneday จะแนะนำว่าแลกกับใคร และถ้าเลือกเวรที่อยากได้ จะบอกว่าควรให้เวรไหนของคุณแลก ตามที่ทุกคนตอบไว้ ถ้าแลกตรง ๆ ไม่ได้ จะหาการแลกสามทาง",
+  "Trade in": "แลกเข้า",
+  "Pick a shift you want": "เลือกเวรที่อยากได้",
+  "Sent as Wayneday’s suggestion": "ส่งเป็นคำแนะนำของ Wayneday แล้ว",
+  "Give {shift}": "ให้ {shift}",
 }

@@ -189,6 +189,7 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
   const [swapDraft, setSwapDraft] = useState<SwapDraft | null>(null)
   // Premade roster: the shift picked in "Find a trade for a shift" (tapping your own shift in the roster picks it).
   const [finderGive, setFinderGive] = useState('')
+  const [finderWant, setFinderWant] = useState('')
   const [picked, setPicked] = useState<StudentAssignment | null>(null)
   const [history, setHistory] = useState<Roster[]>([])
   const tableRef = useRef<HTMLDivElement>(null)
@@ -379,8 +380,17 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
         : schedule?.assignments.some((a) => a.memberId === me.memberId && a.date === date && a.shiftId === shiftId && a.requirementId === requirementId))
     // A premade roster changes only by trades: their own shift opens the trade finder on it.
     const myTrade = config.baseline && requirementId === STUDENT_SLOT ? workingStudents(session).find((a) => a.memberId === me.memberId && a.date === date && a.shiftId === shiftId) : undefined
+    // Someone else's shift: the one they'd like; Wayneday suggests which of theirs to give for it.
+    const theirs =
+      config.baseline && requirementId === STUDENT_SLOT && me.memberId && !myTrade
+        ? workingStudents(session).some((a) => a.memberId !== me.memberId && a.date === date && a.shiftId === shiftId)
+        : false
     if (myTrade) {
       setFinderGive(placeKey(myTrade))
+      document.getElementById('trade-finder')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    } else if (theirs) {
+      setFinderGive('')
+      setFinderWant(`${date}|${shiftId}`)
       document.getElementById('trade-finder')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     } else if (mineHere && requirementId) {
       setSwapDraft({ date, shiftId, requirementId })
@@ -742,7 +752,7 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
         </div>
       )}
       {config.baseline && <TradesCard {...{ code, session, me, mutate }} />}
-      {config.baseline && <TradeFinder {...{ code, session, me, mutate }} giveKey={finderGive} setGiveKey={setFinderGive} />}
+      {config.baseline && <TradeFinder {...{ code, session, me, mutate }} giveKey={finderGive} setGiveKey={setFinderGive} wantKey={finderWant} setWantKey={setFinderWant} />}
       {config.baseline && <SchoolChanges config={config} students={shown?.students ?? workingStudents(session)} meId={me.memberId} />}
       {me.isHost && <StudentNotes config={config} responses={responses} />}
       {me.isHost && shown && hasStudents && <RosterAlerts config={config} responses={responses} roster={shown} label={preview || edit ? t('the roster on screen') : t('the published roster')} />}

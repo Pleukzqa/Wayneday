@@ -446,3 +446,20 @@ test('fewest changes: a full match (each wants out what the other wants in) come
     trades.some((t) => t.moves.length === 2 && t.moves.some((m) => m.memberId === a.memberId && m.to.date === b.date) && t.moves.some((m) => m.memberId === b.memberId && m.to.date === a.date)),
   )
 })
+
+test('trade finder from the shift someone wants: Wayneday suggests which of theirs to give for it', async () => {
+  const { findTradesForWant } = await import('./adjust.ts')
+  const s = school()
+  s.config.anyKind = true
+  const base = s.config.baseline!.students
+  const me = s.config.members[0].id
+  const want = base.find((x) => x.memberId !== me && !base.some((y) => y.memberId === me && y.date === x.date))!
+  const found = findTradesForWant(s.config, {}, base, me, { date: want.date, shiftId: want.shiftId })
+  assert.ok(found.ideas.length > 0)
+  for (const idea of found.ideas) {
+    assert.equal(idea.moves[0].memberId, me)
+    assert.equal(idea.moves[0].to.date, want.date, 'I get the shift I want')
+    assert.equal(idea.moves[0].to.shiftId, want.shiftId)
+  }
+  assert.ok(new Set(found.ideas.map((x) => x.moves[0].from.date)).size >= 1, 'it picks which of mine to give')
+})
