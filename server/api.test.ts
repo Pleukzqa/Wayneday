@@ -14,9 +14,12 @@ const fakeGoogle: ApiOptions['verifyGoogle'] = async (credential) => {
   return { email: credential.toLowerCase(), name: credential.split('@')[0] }
 }
 
+/** The Google Sheet hooks Wayneday called (tests never reach out). */
+const hooked: string[] = []
+
 async function serve(store: Store, googleClientId = 'test-client') {
   const app = express()
-  app.use('/api', createApi({ store, googleClientId, verifyGoogle: fakeGoogle, secret: 'test-secret-0123456789' }))
+  app.use('/api', createApi({ store, googleClientId, verifyGoogle: fakeGoogle, secret: 'test-secret-0123456789', callHook: async (url) => void hooked.push(url) }))
   const server = app.listen(0)
   await new Promise((r) => server.once('listening', r))
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`
@@ -294,8 +297,19 @@ for (const [kind, makeStore] of stores) {
       assert.equal(agreed.session.trades[0].status, 'done', 'everyone approved: made at once')
       assert.equal(agreed.session.trades[0].auto, true)
       assert.equal((await call('POST', `/sessions/${code}/trades/${tr.id}`, { body: { action: 'undo' }, bearer: m })).status, 403, 'only hosts undo')
+      // A linked Google Sheet is refreshed whenever trades change; the link is only shown to hosts.
+      const hook = 'https://script.google.com/macros/s/AKfycbx0123456789abcdefghijKLMNOP/exec'
+      assert.equal((await call('POST', `/sessions/${code}/sheet-hook`, { body: { url: 'https://example.com/x' }, account: alice })).status, 400, 'only an Apps Script web app')
+      assert.equal((await call('POST', `/sessions/${code}/sheet-hook`, { body: { url: hook }, bearer: m })).status, 403, 'hosts only')
+      const linked = (await call('POST', `/sessions/${code}/sheet-hook`, { body: { url: hook }, account: alice })).body
+      assert.equal(linked.sheetHook, hook)
+      assert.equal((await call('GET', `/sessions/${code}`, { bearer: m })).body.sheetHook, undefined, 'members don’t see it')
+      assert.equal((await call('GET', `/sessions/${code}`, { bearer: m })).body.session.sheetHook, undefined)
+      const calls = hooked.length
       const undone = (await call('POST', `/sessions/${code}/trades/${tr.id}`, { body: { action: 'undo' }, account: alice })).body
       assert.equal(undone.session.trades[0].status, 'undone')
+      await new Promise((r) => setTimeout(r, 20))
+      assert.deepEqual(hooked.slice(calls), [hook], 'the trade changed: the Sheet is told')
       // The trade board: announce, see it in the sheet, take it down.
       const posted = await call('POST', `/sessions/${code}/posts`, { body: { action: 'add', memberId: 'm', kind: 'out', date: '2026-12-07', shiftId: 'd', text: 'any Monday' }, bearer: m })
       assert.equal(posted.status, 200)

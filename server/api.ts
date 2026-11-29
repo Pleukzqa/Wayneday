@@ -50,7 +50,12 @@ interface StoredSession extends PublicSession {
   pendingAuth: Record<string, { salt: string; hash: string; token: string }>
   /** Access keys a host made for a tool (e.g. Claude) to run the session as a co-host; only their hash is kept. */
   keys?: AccessKey[]
+  /** A Google Apps Script web app that refreshes the hosts' Google Sheet; called whenever trades change. Hosts only. */
+  sheetHook?: string
 }
+
+/** Only a Google Apps Script web app may be called (no other hosts: the server makes the request). */
+export const SHEET_HOOK = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,120}\/exec$/
 
 interface AccessKey {
   id: string
@@ -435,6 +440,8 @@ export interface ApiOptions {
   secret?: string
   /** Who may create sessions: emails, or "@domain" for a whole domain. Empty = any signed-in account. */
   hostAllowlist?: string[]
+  /** Calls a Google Sheet's refresh hook; defaults to a POST. Tests pass a fake. */
+  callHook?: (url: string) => Promise<void>
 }
 
 const CODE = /^[a-z]+-[a-z]+-[a-z]+$/
@@ -500,17 +507,42 @@ export function createApi(opts: ApiOptions) {
    * Load a fresh copy, apply `fn`, save. If someone saved in between, start again from their version.
    * `fn` may therefore run more than once; it returns what to send back (or nothing for the session view).
    */
+  // A hosts' Google Sheet refreshes as soon as what it shows changes (trades, the trade board, answers, the roster):
+  // its hook is called once things settle (a burst of changes makes one call).
+  const callHook =
+    opts.callHook ??
+    (async (url: string) => {
+      await fetch(url, { method: 'POST', body: 'refresh', signal: AbortSignal.timeout(30_000) }).catch(() => undefined)
+    })
+  const hookTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  const sheetShows = (s: StoredSession) => JSON.stringify([s.trades, s.posts, s.responses, s.config.baseline, s.config.members, s.schedule?.students])
+  function refreshSheet(s: StoredSession) {
+    const url = s.sheetHook
+    if (!url || !SHEET_HOOK.test(url)) return
+    clearTimeout(hookTimers.get(s.code))
+    const timer = setTimeout(() => {
+      hookTimers.delete(s.code)
+      void callHook(url)
+    }, opts.callHook ? 0 : 2000)
+    timer.unref?.()
+    hookTimers.set(s.code, timer)
+  }
+
   async function mutate<T>(req: Request, code: string, fn: (s: StoredSession, me: Who) => T): Promise<T | View> {
     for (let attempt = 0; attempt < 5; attempt++) {
       const s = structuredClone(await read(req, code))
+      const before = s.sheetHook ? sheetShows(s) : ''
       const out = fn(s, who(req, s))
-      if (await write(s)) return out === undefined ? view(req, s) : out
+      if (await write(s)) {
+        if (s.sheetHook && sheetShows(s) !== before) refreshSheet(s)
+        return out === undefined ? view(req, s) : out
+      }
     }
     throw new HttpError(503, 'Busy — please try again')
   }
 
   function toPublic(s: StoredSession): PublicSession {
-    const { hostToken: _h, auth, pendingAuth: _p, hosts: _o, keys: _k, ...rest } = s
+    const { hostToken: _h, auth, pendingAuth: _p, hosts: _o, keys: _k, sheetHook: _s, ...rest } = s
     return { ...rest, claimed: Object.keys(auth) }
   }
 
@@ -557,7 +589,7 @@ export function createApi(opts: ApiOptions) {
       },
       me,
       organizers,
-      ...(me.isHost ? { hosts: s.hosts, keys: (s.keys ?? []).map((k) => ({ id: k.id, name: k.name, createdAt: k.createdAt })) } : {}),
+      ...(me.isHost ? { hosts: s.hosts, keys: (s.keys ?? []).map((k) => ({ id: k.id, name: k.name, createdAt: k.createdAt })), sheetHook: s.sheetHook ?? '' } : {}),
     }
   }
 
@@ -753,6 +785,29 @@ export function createApi(opts: ApiOptions) {
         } else throw new HttpError(400, 'Unknown action')
       })
       return made ? { ...(out as object), newKey: made } : out
+    }),
+  )
+
+  // The hosts' Google Sheet: the Apps Script web app to call when trades change ({ url }, empty to stop; { action:
+  // 'test' } calls it now).
+  router.post(
+    '/sessions/:code/sheet-hook',
+    handle(async (req) => {
+      const b = (req.body ?? {}) as Record<string, unknown>
+      if (b.action === 'test') {
+        const s = await read(req, code(req))
+        if (!who(req, s).isHost) throw new HttpError(403, 'Only a host can do this')
+        if (!s.sheetHook) throw new HttpError(409, 'No Google Sheet is linked')
+        await callHook(s.sheetHook)
+        return { ok: true }
+      }
+      const url = str(b.url, 300).trim()
+      if (url && !SHEET_HOOK.test(url)) throw new HttpError(400, 'Paste the web app URL from Apps Script (https://script.google.com/macros/s/…/exec)')
+      return mutate(req, code(req), (s, me) => {
+        if (!me.isHost) throw new HttpError(403, 'Only a host can link a Google Sheet')
+        if (url) s.sheetHook = url
+        else delete s.sheetHook
+      })
     }),
   )
 

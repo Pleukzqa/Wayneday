@@ -28,6 +28,8 @@ export interface SessionView {
   hosts?: HostInfo[]
   /** Access keys for tools (names only), only sent to hosts. */
   keys?: { id: string; name: string; createdAt: number }[]
+  /** The Google Sheet's refresh hook (Apps Script web app URL), only sent to hosts. */
+  sheetHook?: string
   /** A key just made: shown once. */
   newKey?: string
   organizers?: Organizer[]

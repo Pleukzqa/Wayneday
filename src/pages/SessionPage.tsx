@@ -14,6 +14,7 @@ import type { SessionProps } from '../components/props.ts'
 import { HostsCard, HostSignIn } from '../components/Hosts.tsx'
 import TabGuide from '../components/TabGuide.tsx'
 import { TradeGuide } from '../components/TradeGuide.tsx'
+import { SheetCard } from '../components/SheetCard.tsx'
 import { googleClientId } from '../google.ts'
 import { rosterAlerts } from '../shared/students.ts'
 import { openPosts } from '../shared/ops.ts'
@@ -34,7 +35,7 @@ export default function SessionPage({ code }: { code: string }) {
   if (!view) {
     return <p className={error ? 'error' : 'muted'}>{error ?? t("Loading session…")}</p>;
   }
-  const { session, me, hosts, keys, organizers = [] } = view
+  const { session, me, hosts, keys, sheetHook, organizers = [] } = view
   const google = !IS_DEMO && Boolean(googleClientId())
   // Default tab comes from the state at first load only, so saving doesn't yank the user elsewhere.
   const current: Tab = tab ?? initialTab(view)
@@ -103,6 +104,7 @@ export default function SessionPage({ code }: { code: string }) {
       <TradeGuide session={session} me={me} go={setTab} />
       <TabGuide key={current} tab={current} session={session} me={me} />
       {current === 'setup' && google && me.isHost && <HostsCard code={code} me={me} mutate={mutate} hosts={hosts ?? []} keys={keys ?? []} />}
+      {current === 'setup' && me.isHost && session.config.baseline && <SheetCard code={code} mutate={mutate} hook={sheetHook ?? ''} />}
       {current === 'setup' && <SetupTab {...props} />}
       {current === 'availability' && <AvailabilityTab {...props} />}
       {current === 'roster' && <RosterTab {...props} />}
