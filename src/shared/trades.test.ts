@@ -424,3 +424,22 @@ test('answers from notes: the AI reply becomes new answers per person and trades
   assert.equal(r.result.trades.length, 1)
   assert.equal(r.result.skipped.length, 1, 'the unknown person')
 })
+
+test('fewest changes: a full match (each wants out what the other wants in) comes first and stays a swap of its own', () => {
+  const s = school()
+  s.config.anyKind = true
+  const base = s.config.baseline!.students
+  const a = base[0]
+  const mine = base.filter((x) => x.memberId === a.memberId).map((x) => Date.parse(x.date))
+  const b = base.find((x) => x.memberId !== a.memberId && mine.every((d) => Math.abs(d - Date.parse(x.date)) >= 86_400_000))!
+  const answers = {
+    [a.memberId]: setMark(resp({ minInterval: 1, wants: [{ date: b.date, shiftId: b.shiftId }] }), a.date, a.shiftId, 1),
+    [b.memberId]: setMark(resp({ minInterval: 1, wants: [{ date: a.date, shiftId: a.shiftId }] }), b.date, b.shiftId, 1),
+  }
+  const opts = adjustRoster(s.config, answers, { students: base }, { likeForLike: false })
+  assert.ok(opts.length > 0)
+  const trades = tradesBetween(base, opts[0].students)
+  assert.ok(
+    trades.some((t) => t.moves.length === 2 && t.moves.some((m) => m.memberId === a.memberId && m.to.date === b.date) && t.moves.some((m) => m.memberId === b.memberId && m.to.date === a.date)),
+  )
+})

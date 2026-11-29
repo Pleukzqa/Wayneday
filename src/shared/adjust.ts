@@ -433,7 +433,12 @@ export function adjustRoster(
   const trades: Trade[] = []
   let current = costNow()
   const most = settings.most ?? 60
-  const tradable = cells.filter((c) => c.tradable).map((c) => c.i)
+  // A shift that has changed hands once stays put: each trade then reads as itself (a matched swap stays a swap of its
+  // own, not one link of a longer chain), and nobody has to pass a shift on twice.
+  let tradable = cells.filter((c) => c.tradable).map((c) => c.i)
+  const settle = (cycle: number[]) => {
+    tradable = tradable.filter((ci) => !cycle.includes(ci))
+  }
 
   const apply = (cycle: number[]) => {
     // cycle = cells [c0, c1, (c2)]: the owner of each takes the next cell; the last owner takes the first.
@@ -466,8 +471,8 @@ export function adjustRoster(
   }
 
   for (let n = 0; n < most; n++) {
-    let best: { cycle: number[]; gain: number } | null = null
-    // Two students swap.
+    let best: { cycle: number[]; gain: number; full: boolean } | null = null
+    // Two students swap; a full match (each gives what they want out, which the other wants in) beats any other.
     for (let x = 0; x < tradable.length; x++) {
       const a = tradable[x]
       const pa = owner[a]
@@ -478,8 +483,10 @@ export function adjustRoster(
         if (pb < 0 || pb === pa) continue
         if (cells[a].date === cells[b].date && cells[a].shiftId === cells[b].shiftId && cells[a].requirementId === cells[b].requirementId) continue
         if (!canTake(pa, b, a, held[pa]) || !canTake(pb, a, b, held[pb])) continue
-        const gain = current - costAfter([a, b]) - host.trades * TRADE_COST + host.requests * MATCH_BONUS[model.matchOf([a, b])]
-        if (gain > 1e-9 && (!best || gain > best.gain)) best = { cycle: [a, b], gain }
+        const match = model.matchOf([a, b])
+        const full = match === 'full'
+        const gain = current - costAfter([a, b]) - host.trades * TRADE_COST + host.requests * MATCH_BONUS[match]
+        if (gain > 1e-9 && (!best || (full && !best.full) || (full === best.full && gain > best.gain))) best = { cycle: [a, b], gain, full }
       }
     }
     // Nobody can swap usefully: three students passing shifts round, starting from a shift on a day asked off.
@@ -496,13 +503,14 @@ export function adjustRoster(
             // a's owner takes b, b's takes c, c's takes a.
             if (!canTake(pb, c, b, held[pb]) || !canTake(pc, a, c, held[pc])) continue
             const gain = current - costAfter([a, b, c]) - host.trades * THREE_WAY_COST + host.requests * MATCH_BONUS[model.matchOf([a, b, c])]
-            if (gain > 1e-9 && (!best || gain > best.gain)) best = { cycle: [a, b, c], gain }
+            if (gain > 1e-9 && (!best || gain > best.gain)) best = { cycle: [a, b, c], gain, full: false }
           }
         }
       }
     }
     if (!best) break
     apply(best.cycle)
+    settle(best.cycle)
     personal = held.map((l, p) => personCost(p, l))
     vectors = totals(held)
     current = costNow()
