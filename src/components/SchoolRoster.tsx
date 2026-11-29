@@ -290,6 +290,12 @@ export function SchoolRosterCard({ draft, edit, ro }: { draft: SessionConfig; ed
 }
 
 /**
+ * With a premade roster, trades are open from tomorrow: everyone in a trade agrees to it, so there's no need to keep
+ * tomorrow's shifts fixed (as the hosts' fixes to an arranged roster do).
+ */
+const tradeFrom = () => changeableFrom(false)
+
+/**
  * A student's page with a premade roster: their shifts as they stand now, each to keep (🔒), leave to Wayneday (✓), or
  * trade out (! → ✕); the shifts they'd like to trade in; and whether they'd like their shifts crammed together.
  */
@@ -336,7 +342,7 @@ export function MySchoolShifts({
   const onDuty = new Set(mineNow.map((x) => `${x.date}|${x.shiftId}`))
   // 🔒 on a shift they don't hold (from the grid: "put me on it") counts as one to trade in.
   const wants = new Set([...(r.wants ?? []), ...r.locks.filter((l) => !onDuty.has(`${l.date}|${l.shiftId}`))].map((w) => `${w.date}|${w.shiftId}`))
-  const takeable = dateRange(config.startDate, config.endDate).map((date) => ({
+  const takeable = dateRange(config.startDate, config.endDate).filter((date) => date >= tradeFrom()).map((date) => ({
     date,
     shifts: config.shifts.filter((sh) => current.some((x) => x.date === date && x.shiftId === sh.id && x.memberId !== memberId) && !onDuty.has(`${date}|${sh.id}`)),
   }))
@@ -507,7 +513,7 @@ export function SchoolOptions({
             try {
               // Trades someone proposed or approved stay as they are: their shifts don't go into new recommendations.
               const pinned = [...(schedule?.pinned ?? []), ...pendingKeys(session, { skipReplaceable: true })]
-              const found = await adjustInBackground(config, session.responses, start, pinned, changeableFrom())
+              const found = await adjustInBackground(config, session.responses, start, pinned, tradeFrom())
               // Net trades from the roster as it stands: each person gives and takes once per trade.
               const withMoves = found.map((o) => ({ ...o, moves: tradesBetween(start, o.students) }))
               setOptions(withMoves)
@@ -622,7 +628,7 @@ export function TradeBoard({
   const [error, setError] = useState<string | null>(null)
   const now = useMemo(() => workingStudents(session), [session])
   if (!config.baseline || (!iAmStudent && !me.isHost)) return null
-  const from = changeableFrom()
+  const from = tradeFrom()
   const name = (id: string) => (id === me.memberId ? t('You') : (config.members.find((m) => m.id === id)?.name ?? '?'))
   const shiftName = (id: string) => config.shifts.find((s) => s.id === id)?.name ?? ''
   const posts = session.posts ?? []
@@ -887,7 +893,7 @@ export function TradeFinder({
   const [copied, setCopied] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const from = changeableFrom()
+  const from = tradeFrom()
   const students = useMemo(() => plannedStudents(session), [session])
   // Shifts in trades waiting for approval (any of them): locked ⏳ so a new trade can't contradict them.
   const pending = useMemo(() => pendingKeys(session), [session])
