@@ -190,6 +190,7 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
   // Premade roster: the shift picked in "Find a trade for a shift" (tapping your own shift in the roster picks it).
   const [finderGive, setFinderGive] = useState('')
   const [finderWant, setFinderWant] = useState('')
+  const [finderWith, setFinderWith] = useState('')
   const [picked, setPicked] = useState<StudentAssignment | null>(null)
   const [history, setHistory] = useState<Roster[]>([])
   const tableRef = useRef<HTMLDivElement>(null)
@@ -386,9 +387,11 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
         ? workingStudents(session).some((a) => a.memberId !== me.memberId && a.date === date && a.shiftId === shiftId)
         : false
     if (myTrade) {
+      setFinderWith('')
       setFinderGive(placeKey(myTrade))
       document.getElementById('trade-finder')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     } else if (theirs) {
+      setFinderWith('')
       setFinderGive('')
       setFinderWant(`${date}|${shiftId}`)
       document.getElementById('trade-finder')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -755,14 +758,15 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
       {config.baseline && (
         <TradeBoard
           {...{ code, session, me, mutate }}
-          openFinder={({ give, want }) => {
+          openFinder={({ give, want, with: other }) => {
             setFinderGive(give ?? '')
             setFinderWant(want ?? '')
+            setFinderWith(other ?? '')
             setTimeout(() => document.getElementById('trade-finder')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
           }}
         />
       )}
-      {config.baseline && <TradeFinder {...{ code, session, me, mutate }} giveKey={finderGive} setGiveKey={setFinderGive} wantKey={finderWant} setWantKey={setFinderWant} />}
+      {config.baseline && <TradeFinder {...{ code, session, me, mutate }} giveKey={finderGive} setGiveKey={setFinderGive} wantKey={finderWant} setWantKey={setFinderWant} withKey={finderWith} setWithKey={setFinderWith} />}
       {config.baseline && <SchoolChanges config={config} students={shown?.students ?? workingStudents(session)} meId={me.memberId} />}
       {me.isHost && <StudentNotes config={config} responses={responses} />}
       {me.isHost && shown && hasStudents && <RosterAlerts config={config} responses={responses} roster={shown} label={preview || edit ? t('the roster on screen') : t('the published roster')} />}

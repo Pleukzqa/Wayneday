@@ -465,6 +465,32 @@ export function pendingKeys(s: Pick<PublicSession, 'trades'>, opts: { skipReplac
   return out
 }
 
+/**
+ * Shifts people have already promised in a trade waiting for others (they approved it): locked ⏳ for them, so they
+ * can't contradict themselves. Others can still ask them for one; they then choose which trade to approve.
+ */
+export function committedKeys(s: Pick<PublicSession, 'trades'>, memberId?: string): string[] {
+  const out: string[] = []
+  for (const tr of s.trades ?? []) {
+    if (tr.status !== 'suggested' && tr.status !== 'agreed') continue
+    for (const m of tr.moves) {
+      if (memberId && m.memberId !== memberId) continue
+      if (tr.agreed.includes(m.memberId)) out.push(lockKey.student({ ...(tr.status === 'agreed' ? m.to : m.from), memberId: m.memberId }))
+    }
+  }
+  return out
+}
+
+/** Other open trades this person approved that give away a shift they'd give in this one (approving both contradicts). */
+export function approvalClashes(s: Pick<PublicSession, 'trades'>, memberId: string, tr: TradeProposal): TradeProposal[] {
+  const mine = tr.moves.find((m) => m.memberId === memberId)
+  if (!mine) return []
+  return (s.trades ?? []).filter(
+    (o) => o.id !== tr.id && o.status === 'suggested' && o.agreed.includes(memberId) && o.moves.some((m) => m.memberId === memberId && sameSpotOf(m.from, mine.from)),
+  )
+}
+const sameSpotOf = (a: StudentAssignment, b: StudentAssignment) => a.date === b.date && a.shiftId === b.shiftId && (a.requirementId ?? '') === (b.requirementId ?? '')
+
 /** Wayneday's recommendation that nobody in it has approved yet: a new recommendation replaces it. */
 const replaceable = (tr: TradeProposal) => tr.status === 'suggested' && !tr.by && tr.agreed.length === 0
 
@@ -521,10 +547,13 @@ export function proposeTrade(s: PublicSession, actor: Actor, moves: TradeProposa
   if (!fitsNowOrPlanned(s, moves)) throw new OpError(409, 'This trade no longer fits the roster')
   const live = (s.trades ?? []).filter((x) => x.status === 'suggested' || x.status === 'agreed')
   const same = live.find((x) => sameMoves(x.moves, moves))
-  // A shift already in a trade waiting for approval can't go into another one (it would contradict it).
-  const pending = new Set(pendingKeys(s))
-  if (!same && moves.some((m) => pending.has(lockKey.student({ ...m.from, memberId: m.memberId })))) {
-    throw new OpError(409, 'One of these shifts is already in a trade waiting for approval')
+  // Someone who already approved another trade with their shift can't propose a second one with it (that would
+  // contradict it); others in it may be asked all the same: they choose which to approve.
+  if (!same && mine) {
+    const promised = new Set(committedKeys(s, actor.memberId!))
+    if (moves.some((m) => m.memberId === actor.memberId && promised.has(lockKey.student({ ...m.from, memberId: m.memberId })))) {
+      throw new OpError(409, 'You’ve approved another trade with this shift: take that approval back first')
+    }
   }
   const by = actor.memberId && mine ? actor.memberId : 'host'
   if (!same && live.filter((x) => x.by === by).length >= 30) throw new OpError(429, 'Too many open proposals; wait for answers first')
@@ -633,7 +662,7 @@ export function closePost(s: PublicSession, actor: Actor, id: string) {
   p.closedAt = Date.now()
 }
 
-export type TradeAction = 'agree' | 'unagree' | 'decline' | 'approve' | 'undo'
+export type TradeAction = 'agree' | 'unagree' | 'decline' | 'approve' | 'undo' | 'switch'
 
 /**
  * Make a trade: on the roster everyone answers on (the school's with approved trades) and on the published roster
@@ -680,11 +709,18 @@ export function actOnTrade(s: PublicSession, actor: Actor, id: string, action: T
   const mine = Boolean(actor.memberId && tr.moves.some((m) => m.memberId === actor.memberId))
   const live = tr.status === 'suggested' || tr.status === 'agreed'
   switch (action) {
+    case 'switch':
     case 'agree':
     case 'unagree':
       if (!mine) throw new OpError(403, 'This trade isn’t yours')
       if (!live) throw new OpError(409, 'This trade is closed')
-      tr.agreed = action === 'agree' ? [...new Set([...tr.agreed, actor.memberId!])] : tr.agreed.filter((x) => x !== actor.memberId)
+      if (action !== 'unagree') {
+        // Approving two trades that give away the same shift contradicts: switch takes the other approval back.
+        const clash = approvalClashes(s, actor.memberId!, tr)
+        if (clash.length && action === 'agree') throw new OpError(409, 'You’ve approved another trade with this shift: switch to this one, or take that approval back first')
+        for (const o of clash) o.agreed = o.agreed.filter((x) => x !== actor.memberId)
+      }
+      tr.agreed = action !== 'unagree' ? [...new Set([...tr.agreed, actor.memberId!])] : tr.agreed.filter((x) => x !== actor.memberId)
       tr.status = tr.moves.every((m) => tr.agreed.includes(m.memberId)) ? 'agreed' : 'suggested'
       // Everyone in it approved: it's made at once (hosts are told, and can undo it).
       if (tr.status === 'agreed') {

@@ -7,7 +7,7 @@ import type { SessionProps } from './props.ts'
 type Tab = 'setup' | 'availability' | 'roster'
 type Page = { icon: string; title: string; intro?: string; lines: [string, string][]; go?: { tab: Tab; label: string } }
 
-const KEY = 'wayneday:trade-guide:v3'
+const KEY = 'wayneday:trade-guide:v4'
 
 function pages(host: boolean): Page[] {
   const student: Page[] = [
@@ -76,7 +76,9 @@ function pages(host: boolean): Page[] {
         ['👉', t('Tap someone else’s shift to get it: Wayneday says which of yours to give and who to swap with')],
         ['✅', t('Suits them · 🙂 nothing against it · ⚠️ against their answers')],
         ['🔺', t('No straight swap? It finds a three-way trade')],
-        ['⏳', t('Shifts already in a trade waiting for approval are locked')],
+        ['🤝', t('Want to trade with someone in particular? Pick them under “Trade with”: you see every shift of theirs you could swap for (they decide)')],
+        ['💡', t('If the shift you picked can’t work, Wayneday shows which of yours can')],
+        ['⏳', t('A shift you approved in a trade waiting for others is locked for you; if they’re asked for theirs, they choose 🔁')],
         ['📨', t('Propose in Wayneday, or 📋 copy it to arrange in LINE')],
         ['📣', t('No one suits? Announce it on the trade board')],
       ],

@@ -6,10 +6,10 @@ import { t, weekdayShort } from '../shared/i18n.ts'
 import { configFromImport, gridFromText, importCounts, importDays, readRosterGrid, setBaseline, type Grid, type ImportedRoster, type ValueKind } from '../shared/importRoster.ts'
 import { placeKey } from '../shared/students.ts'
 import { personalOrder } from '../shared/priorities.ts'
-import { findTradesFor, findTradesForWant, matchLabel, tradeMatch, needsSchool, rosterDiff, tradeLines, tradesBetween, type AdjustOption, type Trade, type TradeFit } from '../shared/adjust.ts'
+import { findTradesFor, findTradesForWant, matchLabel, tradeMatch, needsSchool, rosterDiff, tradeLines, tradesBetween, type AdjustOption, type Trade, type TradeFit, type TradeSearch } from '../shared/adjust.ts'
 import { importAiResult } from '../shared/ai.ts'
 import { api } from '../api.ts'
-import { pendingKeys, plannedStudents, postDone, sameMoves, workingStudents, type TradeAction } from '../shared/ops.ts'
+import { approvalClashes, committedKeys, pendingKeys, plannedStudents, postDone, sameMoves, workingStudents, type TradeAction } from '../shared/ops.ts'
 import type { SessionProps } from './props.ts'
 import { adjustInBackground } from '../runSolver.ts'
 import { exportSchoolXlsx } from '../export.ts'
@@ -616,7 +616,7 @@ export function TradeBoard({
   me,
   mutate,
   openFinder,
-}: Pick<SessionProps, 'code' | 'session' | 'me' | 'mutate'> & { openFinder: (k: { give?: string; want?: string }) => void }) {
+}: Pick<SessionProps, 'code' | 'session' | 'me' | 'mutate'> & { openFinder: (k: { give?: string; want?: string; with?: string }) => void }) {
   const { config } = session
   const studs = config.members.filter((m) => m.type === 'student')
   const iAmStudent = Boolean(me.memberId && studs.some((m) => m.id === me.memberId))
@@ -678,12 +678,12 @@ export function TradeBoard({
           {!live && <span className="muted"> · {state(p) === 'done' ? `✅ ${t('traded')}` : t('taken down')}</span>}
         </span>{' '}
         {live && iAmStudent && !own && p.kind === 'out' && !mineThere && (
-          <button type="button" className="link" onClick={() => openFinder({ want: `${p.date}|${p.shiftId}` })}>
+          <button type="button" className="link" onClick={() => openFinder({ want: `${p.date}|${p.shiftId}`, with: p.memberId })}>
             🔎 {t('Take it')}
           </button>
         )}
         {live && iAmStudent && !own && p.kind === 'in' && mineThere && (
-          <button type="button" className="link" onClick={() => openFinder({ give: placeKey(mineThere) })}>
+          <button type="button" className="link" onClick={() => openFinder({ give: placeKey(mineThere), with: p.memberId })}>
             🔎 {t('Give them mine')}
           </button>
         )}
@@ -885,7 +885,9 @@ export function TradeFinder({
   setGiveKey,
   wantKey,
   setWantKey,
-}: SessionProps & { giveKey: string; setGiveKey: (k: string) => void; wantKey: string; setWantKey: (k: string) => void }) {
+  withKey,
+  setWithKey,
+}: SessionProps & { giveKey: string; setGiveKey: (k: string) => void; wantKey: string; setWantKey: (k: string) => void; withKey: string; setWithKey: (k: string) => void }) {
   const { config } = session
   const studs = config.members.filter((m) => m.type === 'student')
   const iAmStudent = Boolean(me.memberId && studs.some((m) => m.id === me.memberId))
@@ -896,7 +898,10 @@ export function TradeFinder({
   const from = tradeFrom()
   const students = useMemo(() => plannedStudents(session), [session])
   // Shifts in trades waiting for approval (any of them): locked ⏳ so a new trade can't contradict them.
-  const pending = useMemo(() => pendingKeys(session), [session])
+  // Shifts people already approved giving away in a trade waiting for others: locked ⏳ for them (so they don't
+  // contradict themselves); others can still ask them, and they choose.
+  const promised = useMemo(() => committedKeys(session), [session])
+  const pending = useMemo(() => promised.filter((k) => students.some((x) => x.memberId === who && lockKey.student(x) === k)), [promised, students, who])
   const isPending = (x: StudentAssignment) => pending.includes(lockKey.student(x))
   const mineNow = students.filter((x) => x.memberId === who && x.date >= from).sort((a, b) => (a.date + a.shiftId).localeCompare(b.date + b.shiftId))
   const give = mineNow.find((x) => placeKey(x) === giveKey)
@@ -905,18 +910,28 @@ export function TradeFinder({
     const g = students.find((x) => x.memberId === who && x.date >= from && placeKey(x) === giveKey)
     const [date, shiftId] = wantKey.split('|')
     const want = wantKey ? { date, shiftId } : undefined
-    const opts = { from, pinned: schedule?.pinned, pending }
-    if (g) return findTradesFor(config, responses, students, who, g, want, opts)
+    const opts = { from, pinned: schedule?.pinned, pending, withMember: withKey && withKey !== who ? withKey : undefined }
+    if (g) {
+      const found = findTradesFor(config, responses, students, who, g, want, opts)
+      // The shift picked to give doesn't work for the one wanted (e.g. they're already on at that time): which of
+      // theirs would, straight swaps that suit everyone.
+      const swaps = (x: TradeSearch['ideas']) => x.filter((i) => i.moves.length === 2 && i.fits.slice(1).every((f) => f.fit !== 'against'))
+      if (want && !found.stuck && !swaps(found.ideas).length) {
+        const other = swaps(findTradesForWant(config, responses, students, who, want, { ...opts, most: 8 }).ideas).filter((i) => placeKey(i.moves[0].from) !== placeKey(g))
+        return { ...found, instead: other.slice(0, 5) }
+      }
+      return found
+    }
     // Only the shift they want: Wayneday picks which of theirs to give for it.
     if (want && who) return findTradesForWant(config, responses, students, who, want, opts)
     return null
-  }, [giveKey, wantKey, who, students, config, responses, schedule, from, pending])
+  }, [giveKey, wantKey, who, withKey, students, config, responses, schedule, from, pending]) as (TradeSearch & { instead?: TradeSearch['ideas'] }) | null
   if (!config.baseline || (!iAmStudent && !me.isHost)) return null
   const shiftName = (id: string) => config.shifts.find((s) => s.id === id)?.name ?? ''
   const titleName = (id: string) => (id === me.memberId ? t('You') : (config.members.find((m) => m.id === id)?.name ?? '?'))
   // Shifts to ask for: others are on them, this person isn't, from the first date that can still change.
   const mySpots = new Set(students.filter((x) => x.memberId === who).map((x) => `${x.date}|${x.shiftId}`))
-  const spots = [...new Set(students.filter((x) => x.memberId !== who && x.date >= from).map((x) => `${x.date}|${x.shiftId}`))].filter((k) => !mySpots.has(k)).sort()
+  const spots = [...new Set(students.filter((x) => x.memberId !== who && x.date >= from && (!withKey || x.memberId === withKey)).map((x) => `${x.date}|${x.shiftId}`))].filter((k) => !mySpots.has(k)).sort()
   const live = (session.trades ?? []).filter((x) => x.status === 'suggested' || x.status === 'agreed')
   const proposed = (moves: Trade['moves']) => live.find((x) => sameMoves(x.moves, moves))
   const badge = { good: '✅', ok: '🙂', against: '⚠️' }
@@ -960,6 +975,7 @@ export function TradeFinder({
                 setWho(e.target.value)
                 setGiveKey('')
                 setWantKey('')
+                setWithKey('')
               }}
             >
               <option value="">—</option>
@@ -972,6 +988,27 @@ export function TradeFinder({
           </label>
         )}
         <label className="inline">
+          🤝 {t('Trade with')}{' '}
+          <select
+            value={withKey}
+            disabled={!who}
+            onChange={(e) => {
+              setWithKey(e.target.value)
+              // A shift they don't hold can't be asked of them.
+              if (e.target.value && wantKey && !students.some((x) => x.memberId === e.target.value && `${x.date}|${x.shiftId}` === wantKey)) setWantKey('')
+            }}
+          >
+            <option value="">{t('Anyone — suggest')}</option>
+            {studs
+              .filter((m) => m.id !== who)
+              .map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+          </select>
+        </label>
+        <label className="inline">
           ⬆️ {t('Trade out')}{' '}
           <select value={giveKey} disabled={!who} onChange={(e) => setGiveKey(e.target.value)}>
             <option value="">{wantKey ? t('Any — suggest') : t('Pick a shift')}</option>
@@ -979,7 +1016,7 @@ export function TradeFinder({
               <option key={placeKey(x)} value={placeKey(x)}>
                 {isPending(x) ? '⏳ ' : ''}
                 {whereOf(config, x)}
-                {isPending(x) ? ` (${t('in a trade waiting for approval')})` : ''}
+                {isPending(x) ? ` (${t('approved in a trade waiting for others')})` : ''}
               </option>
             ))}
           </select>
@@ -1000,6 +1037,7 @@ export function TradeFinder({
         </label>
       </div>
       {who && !mineNow.length && <p className="small muted">{t('No shifts left that can still be traded.')}</p>}
+      {who && withKey && !give && !wantKey && <p className="small muted">{t('Pick your shift to give, one of {name}’s shifts to take, or both.', { name: titleName(withKey) })}</p>}
       {who && (give || wantKey) && !(give && wantKey) && (() => {
         // Nobody suits? Announce it on the trade board for everyone to see.
         const kind = give ? 'out' : 'in'
@@ -1043,7 +1081,7 @@ export function TradeFinder({
                   </li>
                 ))}
               </ul>
-              <TradeStatus trade={tr} me={me} names={titleName} act={(action) => void act(tr.id, action)} busy={busy} />
+              <TradeStatus all={session.trades ?? []} trade={tr} me={me} names={titleName} act={(action) => void act(tr.id, action)} busy={busy} />
             </div>
           ))}
       {result?.asked && result.asked.length === 0 && <p className="small muted">{t('Nobody is on that shift.')}</p>}
@@ -1060,7 +1098,22 @@ export function TradeFinder({
           ))}
         </ul>
       )}
-      {result && !result.stuck && result.ideas.length === 0 && <p className="small muted">{t('No trade fits: nobody who could take this shift has one you can take.')}</p>}
+      {result?.instead && result.instead.length > 0 && (
+        <div className="alert idea small">
+          💡 {t('That shift doesn’t work for this one. These of yours do, as a straight swap:')}
+          <ul>
+            {result.instead.map((i) => (
+              <li key={placeKey(i.moves[0].from) + i.moves[1].memberId}>
+                <button type="button" className="link" onClick={() => setGiveKey(placeKey(i.moves[0].from))}>
+                  {t('Give {shift}', { shift: whereOf(config, i.moves[0].from) })}
+                </button>{' '}
+                · {t('Swap with {name}', { name: titleName(i.moves[1].memberId) })} <span className="muted">{matchLabel(i.match).split(':')[0]}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {result && !result.stuck && result.ideas.length === 0 && !result.instead?.length && <p className="small muted">{t('No trade fits: nobody who could take this shift has one you can take.')}</p>}
       {result && result.ideas.length > 0 && (
         <ol className="trade-ideas">
           {result.ideas.map((idea, i) => {
@@ -1090,12 +1143,15 @@ export function TradeFinder({
                     <li key={m.memberId}>
                       <strong>{titleName(m.memberId)}</strong>: {t('give {from}, take {to}', { from: whereOf(config, m.from), to: whereOf(config, m.to) })}
                       {idea.fits[k].reasons.length > 0 && <span className="muted"> — {idea.fits[k].reasons.join(', ')}</span>}
+                      {k > 0 && promised.includes(lockKey.student(m.from)) && (
+                        <span className="muted"> · ⏳ {t('{name} has approved another trade with this shift: they choose which', { name: titleName(m.memberId) })}</span>
+                      )}
                     </li>
                   ))}
                 </ul>
                 <div className="row wrap">
                   {already ? (
-                    <TradeStatus trade={already} me={me} names={titleName} act={(action) => void act(already.id, action)} busy={busy} />
+                    <TradeStatus all={session.trades ?? []} trade={already} me={me} names={titleName} act={(action) => void act(already.id, action)} busy={busy} />
                   ) : (
                     canPropose && (
                       <button type="button" className={ok ? 'primary' : ''} disabled={busy} onClick={() => void propose(idea.moves)}>
@@ -1130,7 +1186,9 @@ export function TradeFinder({
  * Where a trade already in Wayneday stands, from one person's side: who sent it (Wayneday's suggestion, or who
  * proposed it), who still has to answer, and Agree / No thanks when it's waiting for them.
  */
-function TradeStatus({ trade, me, names, act, busy }: { trade: TradeProposal; me: SessionProps['me']; names: (id: string) => string; act: (a: TradeAction) => void; busy: boolean }) {
+function TradeStatus({ trade, all, me, names, act, busy }: { trade: TradeProposal; all: TradeProposal[]; me: SessionProps['me']; names: (id: string) => string; act: (a: TradeAction) => void; busy: boolean }) {
+  // I already approved another trade with the shift I'd give here: approving this one switches to it.
+  const clash = me.memberId ? approvalClashes({ trades: all }, me.memberId, trade) : []
   const from = !trade.by ? `⭐ ${t('Recommended by Wayneday')}` : trade.by === 'host' ? `📨 ${t('Proposed by {name}', { name: t('a host') })}` : `📨 ${t('Proposed by {name}', { name: names(trade.by) })}`
   const waiting = trade.moves.filter((m) => !trade.agreed.includes(m.memberId)).map((m) => names(m.memberId))
   const mine = Boolean(me.memberId && trade.moves.some((m) => m.memberId === me.memberId))
@@ -1142,9 +1200,15 @@ function TradeStatus({ trade, me, names, act, busy }: { trade: TradeProposal; me
       </span>
       {mine && trade.status === 'suggested' && !iAgreed && (
         <>
-          <button type="button" className="primary" disabled={busy} onClick={() => act('agree')}>
-            ✅ {t('Approve trade')}
-          </button>
+          {clash.length > 0 ? (
+            <button type="button" className="primary" disabled={busy} title={t('You approved another trade with this shift; that approval is taken back')} onClick={() => act('switch')}>
+              🔁 {t('Switch to this trade')}
+            </button>
+          ) : (
+            <button type="button" className="primary" disabled={busy} onClick={() => act('agree')}>
+              ✅ {t('Approve trade')}
+            </button>
+          )}
           <button type="button" className="link" disabled={busy} onClick={() => act('decline')}>
             {t('No thanks')}
           </button>
@@ -1314,11 +1378,15 @@ export function TradesCard({ code, session, me, mutate }: SessionProps) {
               )}
               {live && (
                 <div className="row wrap">
-                  {mine && !iAgreed && (
+                  {mine && !iAgreed && (approvalClashes(session, me.memberId!, tr).length ? (
+                    <button type="button" className="primary" title={t('You approved another trade with this shift; that approval is taken back')} onClick={() => void act(tr.id, 'switch')}>
+                      🔁 {t('Switch to this trade')}
+                    </button>
+                  ) : (
                     <button type="button" className="primary" onClick={() => void act(tr.id, 'agree')}>
                       ✅ {t('Approve trade')}
                     </button>
-                  )}
+                  ))}
                   {mine && iAgreed && tr.status === 'suggested' && (
                     <button type="button" onClick={() => void act(tr.id, 'unagree')}>
                       {t('Take back my approval')}

@@ -341,8 +341,12 @@ export function tradeModel(
   }
   const nameOf = (p: number) => studs[p].name
   const shiftLabel = (ci: number) => `${shortDate(cells[ci].date)} ${config.shifts.find((s) => s.id === cells[ci].shiftId)?.name ?? ''}`.trim()
-  /** Why person p can't take cell `to` for `give` (the same checks as canTake, in words), or null when they can. */
-  const whyNot = (p: number, to: number, give: number, list: number[]): string | null => {
+  /**
+   * Why person p can't take cell `to` for `give` (the same checks as canTake, in words), or null when they can. Not
+   * `strict`: only what makes it impossible (✕, places, busy times, overlaps, the host's like-for-like), not their 🔒
+   * or the gap they asked for (someone can still be asked for a trade against those).
+   */
+  const whyNot = (p: number, to: number, give: number, list: number[], strict = true): string | null => {
     const c = cells[to]
     const m = studs[p]
     const name = nameOf(p)
@@ -351,14 +355,14 @@ export function tradeModel(
     const busy = busyOnShift(config, m, c.shiftId, c.date)
     if (busy) return t('{name} has {what} then', { name, what: busy.label || t('class') })
     const g = cells[give]
-    if (locked[p].has(`${g.date}|${g.shiftId}`) && !(g.date === c.date && g.shiftId === c.shiftId)) return t('{name} wants to keep {shift} 🔒', { name, shift: shiftLabel(give) })
+    if (strict && locked[p].has(`${g.date}|${g.shiftId}`) && !(g.date === c.date && g.shiftId === c.shiftId)) return t('{name} wants to keep {shift} 🔒', { name, shift: shiftLabel(give) })
     if (settings.likeForLike && g.kind !== c.kind) return t('Different kinds of shift: the host allows only like-for-like trades (same place, daytime or out of hours)')
     const gap = resp[p].minInterval
     for (const ci of list) {
       if (ci === give) continue
       const o = cells[ci]
       if (o.startMin < c.endMin && c.startMin < o.endMin) return t('It overlaps {name}’s {shift}', { name, shift: shiftLabel(ci) })
-      if (Math.abs(o.day - c.day) < gap) return t('Too close to {name}’s {shift}', { name, shift: shiftLabel(ci) })
+      if (strict && Math.abs(o.day - c.day) < gap) return t('Too close to {name}’s {shift}', { name, shift: shiftLabel(ci) })
     }
     return null
   }
@@ -368,7 +372,7 @@ export function tradeModel(
     if (c.tradable) return null
     const e = examClash(config, c.shiftId, c.date)
     if (e) return t('It clashes with {exam}: only the school can move it', { exam: e.name })
-    if (c.pending) return `⏳ ${t('It’s in a trade waiting for approval: approve it or say no thanks first')}`
+    if (c.pending) return `⏳ ${t('You approved a trade with this shift that’s waiting for the others: take that approval back first')}`
     if (c.date < from) return t('It’s too soon to trade')
     return t('A host has locked it 📌')
   }
@@ -396,7 +400,7 @@ export function tradeModel(
     const gains = owners.every((_, k) => dirs[k].out || dirs[(k + 1) % cycle.length].in)
     return gains ? 'partial' : 'none'
   }
-  return { studs, pIndex, resp, own, cells, owner, mine, levelOf, wants, parts, weigh, personCost, canTake, whyNot, fixedWhy, asAssignment, period, matchOf }
+  return { studs, pIndex, resp, own, cells, owner, mine, levelOf, wants, locked, parts, weigh, personCost, canTake, whyNot, fixedWhy, asAssignment, period, matchOf }
 }
 
 /**
@@ -604,7 +608,7 @@ export function findTradesFor(
   memberId: string,
   give: StudentAssignment,
   want?: { date: string; shiftId: string },
-  opts: { from?: string; pinned?: string[]; pending?: string[]; most?: number; model?: ReturnType<typeof tradeModel> } = {},
+  opts: { from?: string; pinned?: string[]; pending?: string[]; most?: number; model?: ReturnType<typeof tradeModel>; withMember?: string } = {},
 ): TradeSearch {
   const model = opts.model ?? tradeModel(config, responses, students, { likeForLike: !config.anyKind, from: opts.from, pinned: opts.pinned, pending: opts.pending })
   const { studs, cells, owner, levelOf, wants, parts, weigh, canTake, whyNot, fixedWhy, asAssignment, resp } = model
@@ -630,6 +634,9 @@ export function findTradesFor(
     if (lvGive) good.push(t('frees a {mark} shift', { mark: mark(lvGive) }))
     const lvTake = levelOf(p, took)
     if (lvTake > 0) bad.push(t('marked {shift} {mark}', { shift: shortDate(cells[took].date), mark: mark(lvTake) }))
+    // Asked for by name: things they said that a trade can still go against (they decide).
+    if (model.locked[p].has(`${cells[gave].date}|${cells[gave].shiftId}`)) bad.push(t('they want to keep it 🔒'))
+    if (held[p].some((ci) => ci !== gave && Math.abs(cells[ci].day - cells[took].day) < resp[p].minInterval)) bad.push(t('closer to another of their shifts than they asked'))
     if (wants[p].has(`${cells[took].date}|${cells[took].shiftId}`)) good.push(t('a shift they wanted'))
     const shape = model.own[p].spacing * (after.spacing - before.spacing) + model.own[p].pattern * (after.pattern - before.pattern)
     const asked = resp[p].preference === 'dense' || Boolean(responses[studs[p].id]?.spread)
@@ -657,8 +664,11 @@ export function findTradesFor(
   }
   const suits = (x: TradeIdea) => x.fits.slice(1).every((f) => f.fit !== 'against')
   const sameSpot = (x: number, y: number) => cells[x].date === cells[y].date && cells[x].shiftId === cells[y].shiftId
-  // Shifts others hold that could change hands.
-  const others = cells.map((_, i) => i).filter((i) => cells[i].tradable && owner[i] >= 0 && owner[i] !== me && !sameSpot(i, a))
+  // Shifts others hold that could change hands (only the chosen person's, when someone is picked).
+  const withP = opts.withMember ? model.pIndex.get(opts.withMember) : undefined
+  const others = cells.map((_, i) => i).filter((i) => cells[i].tradable && owner[i] >= 0 && owner[i] !== me && !sameSpot(i, a) && (withP === undefined || owner[i] === withP))
+  /** Possible at all (their 🔒 and gaps aside): a trade with someone picked by name can go against those. */
+  const canAsk = (p: number, to: number, give: number) => !whyNot(p, to, give, held[p], false)
   /** The first (best) idea with each set of people. */
   const onePer = (xs: TradeIdea[]) => {
     const seen = new Set<string>()
@@ -694,7 +704,9 @@ export function findTradesFor(
     const asked = targets.map((b): NonNullable<TradeSearch['asked']>[number] => {
       const q = owner[b]
       const why = whyNot(me, b, a, held[me]) ?? whyNot(q, a, b, held[q]) ?? undefined
-      return { memberId: studs[q].id, ...(why ? { why } : { idea: ideaOf([a, b]) }) }
+      // Their 🔒 or a gap they asked for: the swap can still be asked for (it shows as going against their answers).
+      const possible = canAsk(me, b, a) && canAsk(q, a, b)
+      return { memberId: studs[q].id, ...(why ? { why } : {}), ...(!why || possible ? { idea: ideaOf([a, b]) } : {}) }
     })
     // People on it whose shift is already in a trade waiting for approval.
     for (const i of cells.map((_, k) => k)) {
@@ -707,7 +719,12 @@ export function findTradesFor(
     const ideas = direct.some(suits) ? direct : [...threeWay(targets, 3), ...direct]
     return { ideas: ideas.sort(byScore).slice(0, most), asked }
   }
-  // The best swap with each person (more with the same person would only crowd the list).
+  // The best swap with each person (more with the same person would only crowd the list). With someone picked: each of
+  // their shifts that could be swapped at all, even against their answers (they decide).
+  if (withP !== undefined) {
+    const direct = others.filter((b) => canAsk(me, b, a) && canAsk(withP, a, b)).map((b) => ideaOf([a, b])).sort(byScore)
+    return { ideas: (direct.some(suits) ? direct : [...direct, ...threeWay(others, 3)].sort(byScore)).slice(0, Math.max(most, 8)) }
+  }
   const swaps = onePer(others.filter((b) => canTake(me, b, a, held[me]) && canTake(owner[b], a, b, held[owner[b]])).map((b) => ideaOf([a, b])).sort(byScore))
   const good = swaps.filter(suits)
   const ideas = good.length >= 3 ? good.slice(0, most) : onePer([...good, ...threeWay(others, 3), ...swaps.filter((x) => !suits(x))].sort(byScore)).slice(0, most)
@@ -724,7 +741,7 @@ export function findTradesForWant(
   students: StudentAssignment[],
   memberId: string,
   want: { date: string; shiftId: string },
-  opts: { from?: string; pinned?: string[]; pending?: string[]; most?: number } = {},
+  opts: { from?: string; pinned?: string[]; pending?: string[]; most?: number; withMember?: string } = {},
 ): TradeSearch {
   const mine = students.filter((x) => x.memberId === memberId && x.date >= (opts.from ?? '') && !(x.date === want.date && x.shiftId === want.shiftId))
   // One model for every shift tried (it doesn't change between them).

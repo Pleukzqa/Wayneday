@@ -554,3 +554,41 @@ test('trade board: announce a shift to trade out or in; it goes into the answers
   closePost(s, host, r.id)
   assert.deepEqual(openPosts(s), [])
 })
+
+test('asking someone by name: their shift in a trade they approved can still be asked for, and they switch; 🔒 shows as against', async () => {
+  const { proposeTrade, committedKeys } = await import('./ops.ts')
+  const { findTradesFor, findTradesForWant } = await import('./adjust.ts')
+  const s = school()
+  s.config.anyKind = true
+  s.schedule = null
+  const base = s.config.baseline!.students
+  const ids = s.config.members.map((m) => m.id)
+  // P proposes a swap with Q (P has approved it).
+  const p = base.find((x) => x.memberId === ids[1])!
+  const pq = findTradesFor(s.config, {}, base, p.memberId, p).ideas.find((x) => x.moves.length === 2)!
+  const first = proposeTrade(s, as(p.memberId), pq.moves)
+  assert.equal(committedKeys(s, p.memberId).length, 1)
+  // Someone else asks P for that same shift: with P picked, the finder offers the swap.
+  const want = { date: p.date, shiftId: p.shiftId }
+  const search = (id: string) => findTradesForWant(s.config, {}, base, id, want, { withMember: p.memberId, pending: committedKeys(s, id) })
+  const me = ids.find((id) => id !== p.memberId && id !== pq.moves[1].memberId && search(id).ideas.some((x) => x.moves.length === 2))!
+  assert.ok(me, 'someone can swap with P for it')
+  const found = search(me)
+  const idea = found.ideas.find((x) => x.moves.length === 2 && x.moves[1].memberId === p.memberId)!
+  assert.ok(found.ideas.every((x) => x.moves.some((m) => m.memberId === p.memberId)), 'only trades with P')
+  const mineTr = proposeTrade(s, as(me), idea.moves)
+  assert.equal(mineTr.status, 'suggested')
+  // P can't approve both: approving mine is refused; switching takes the first approval back and makes mine.
+  assert.throws(() => actOnTrade(s, as(p.memberId), mineTr.id, 'agree'), OpError)
+  actOnTrade(s, as(p.memberId), mineTr.id, 'switch')
+  assert.equal(mineTr.status, 'done')
+  assert.equal(first.status, 'stale', 'P’s shift has gone, so the first trade no longer fits')
+  // A 🔒 shift can be asked for by name: the swap shows as against their answers.
+  const s2 = school()
+  s2.config.anyKind = true
+  const r = { ...DEFAULT_RESPONSE, updatedAt: 1, locks: [{ date: p.date, shiftId: p.shiftId }] }
+  const asked = findTradesForWant(s2.config, { [p.memberId]: r }, base, me, want, { withMember: p.memberId })
+  const locked = asked.ideas.find((x) => x.moves.length === 2 && x.moves[1].memberId === p.memberId)!
+  assert.equal(locked.fits[1].fit, 'against')
+  assert.match(locked.fits[1].reasons.join(), /🔒/)
+})
