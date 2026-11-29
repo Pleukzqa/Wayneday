@@ -2,11 +2,11 @@
 import { useMemo, useState } from 'react'
 import { examNear, shiftsOn } from '../shared/calendar.ts'
 import { changeableFrom, dateRange, shortDate } from '../shared/dates.ts'
-import { t } from '../shared/i18n.ts'
+import { t, weekdayShort } from '../shared/i18n.ts'
 import { configFromImport, gridFromText, importCounts, importDays, readRosterGrid, setBaseline, type Grid, type ImportedRoster, type ValueKind } from '../shared/importRoster.ts'
 import { placeKey } from '../shared/students.ts'
 import { personalOrder } from '../shared/priorities.ts'
-import { findTradesFor, needsSchool, rosterDiff, tradeLines, tradesBetween, type AdjustOption, type Trade, type TradeFit } from '../shared/adjust.ts'
+import { findTradesFor, matchLabel, tradeMatch, needsSchool, rosterDiff, tradeLines, tradesBetween, type AdjustOption, type Trade, type TradeFit } from '../shared/adjust.ts'
 import { importAiResult } from '../shared/ai.ts'
 import { api } from '../api.ts'
 import { plannedStudents, sameMoves, workingStudents, type TradeAction } from '../shared/ops.ts'
@@ -425,6 +425,31 @@ export function MySchoolShifts({
             ? t('Evenly across the rotation, not on days next to each other')
             : t('Only what I marked above counts')}
       </p>
+      <h3>📅 {t('Days of the week I’d rather not work')}</h3>
+      <div className="row wrap">
+        {[1, 2, 3, 4, 5, 6, 0].map((d) => {
+          const on = (r.avoidDays ?? []).includes(d)
+          return (
+            <button
+              key={d}
+              type="button"
+              className="chip-btn"
+              aria-pressed={on}
+              disabled={!editable}
+              onClick={() =>
+                set((x) => {
+                  const days = on ? (x.avoidDays ?? []).filter((y) => y !== d) : [...(x.avoidDays ?? []), d].sort()
+                  const { avoidDays: _, ...rest } = x
+                  return days.length ? { ...rest, avoidDays: days } : rest
+                })
+              }
+            >
+              {weekdayShort()[d]}
+            </button>
+          )
+        })}
+      </div>
+      <p className="muted small">{t('A light wish: Wayneday avoids giving you new shifts on these days, without trading away the ones you have for it.')}</p>
     </section>
   )
 }
@@ -809,6 +834,7 @@ export function TradeFinder({ code, session, me, mutate, giveKey, setGiveKey }: 
                       ? t('Swap with {name}', { name: titleName(idea.moves[1].memberId) })
                       : t('Three-way with {a} and {b}', { a: titleName(idea.moves[1].memberId), b: titleName(idea.moves[2].memberId) })}
                   </strong>{' '}
+                  <span className="fit">{matchLabel(idea.match).split(':')[0]} </span>
                   {others.map((f) => (
                     <span key={f.memberId} className={`fit ${f.fit}`}>
                       {badge[f.fit]} {fitText(f)}{' '}
@@ -961,7 +987,10 @@ export function TradesCard({ code, session, me, mutate }: SessionProps) {
           const live = tr.status === 'suggested' || tr.status === 'agreed'
           return (
             <li key={tr.id} className={`trade ${tr.status}`}>
-              {tr.by && <p className="small muted">{t('Proposed by {name}', { name: tr.by === 'host' ? t('a host') : name(tr.by) })}</p>}
+              <p className="small">
+                {tr.inPerson ? `🤝 ${t('Made in person')}` : matchLabel(tradeMatch(config, session.responses, tr.moves))}
+                {tr.by && !tr.inPerson && <span className="muted"> · {t('Proposed by {name}', { name: tr.by === 'host' ? t('a host') : name(tr.by) })}</span>}
+              </p>
               <ul className="small">
                 {tr.moves.map((m) => (
                   <li key={m.memberId}>

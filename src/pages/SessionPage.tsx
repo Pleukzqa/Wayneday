@@ -32,7 +32,7 @@ export default function SessionPage({ code }: { code: string }) {
   if (!view) {
     return <p className={error ? 'error' : 'muted'}>{error ?? t("Loading session…")}</p>;
   }
-  const { session, me, hosts, organizers = [] } = view
+  const { session, me, hosts, keys, organizers = [] } = view
   const google = !IS_DEMO && Boolean(googleClientId())
   // Default tab comes from the state at first load only, so saving doesn't yank the user elsewhere.
   const current: Tab = tab ?? initialTab(view)
@@ -99,7 +99,7 @@ export default function SessionPage({ code }: { code: string }) {
       </nav>
       {me.isHost && <NextSteps session={session} go={setTab} />}
       <TabGuide key={current} tab={current} session={session} me={me} />
-      {current === 'setup' && google && me.isHost && <HostsCard code={code} me={me} mutate={mutate} hosts={hosts ?? []} />}
+      {current === 'setup' && google && me.isHost && <HostsCard code={code} me={me} mutate={mutate} hosts={hosts ?? []} keys={keys ?? []} />}
       {current === 'setup' && <SetupTab {...props} />}
       {current === 'availability' && <AvailabilityTab {...props} />}
       {current === 'roster' && <RosterTab {...props} />}

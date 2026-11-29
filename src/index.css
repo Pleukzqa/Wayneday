@@ -2381,3 +2381,4 @@ body.no-scroll {
   margin: 0.1rem 0 0.4rem;
 }
 .host-check { padding-left: 1rem; } .host-check > li { margin-bottom: 0.4rem; }
+.key-text { word-break: break-all; } .access-keys { margin-top: 0.75rem; }

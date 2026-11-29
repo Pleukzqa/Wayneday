@@ -317,6 +317,7 @@ function personLine(
       : `prefers ${r.preference === 'distributed' ? 'shifts spread evenly across the period' : 'shifts grouped close together'}`,
     r.minInterval === 0 ? 'two shifts on the same day are fine (back to back, never overlapping)' : `at least ${r.minInterval} day(s) between shift dates`,
   ]
+  if (r.avoidDays?.length) parts.push(`would rather not work on ${r.avoidDays.map((d) => ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'][d]).join(', ')} (a light wish)`)
   if (m.maxShifts != null) parts.push(`max ${m.maxShifts} shifts`)
   // A mark on one shift says which; a mark on a date covers the whole day.
   const when = (x: { date: string; shiftId?: string }) => (x.shiftId ? `${x.date} ${shiftName(x.shiftId)} only` : x.date)

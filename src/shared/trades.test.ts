@@ -357,3 +357,70 @@ test('projected roster: every open trade made as if all said yes; and answers th
   const found = answerConflicts(s.config, { [me]: setMark(r, mine.date, mine.shiftId, 2) }, base).map((x) => x.text)
   assert.equal(found.length, 2, found.join('; '))
 })
+
+test('a trade made in person is recorded as done; match degree: full, partial, none, unknown', async () => {
+  const { recordTrade, workingStudents } = await import('./ops.ts')
+  const { tradeMatch } = await import('./adjust.ts')
+  const s = school()
+  s.schedule = null
+  const base = s.config.baseline!.students
+  const [a, b] = [base[0], base.find((x) => x.memberId !== base[0].memberId && x.date !== base[0].date)!]
+  const moves = swap(a, b)
+  assert.throws(() => recordTrade(s, as(a.memberId), moves), OpError, 'hosts only')
+  const tr = recordTrade(s, host, moves)
+  assert.equal(tr.status, 'done')
+  assert.equal(tr.inPerson, true)
+  assert.ok(workingStudents(s).some((x) => x.memberId === a.memberId && x.date === b.date && x.shiftId === b.shiftId))
+  // Match degree of a swap between a and b.
+  const r = (o: Partial<MemberResponse>) => resp(o)
+  const outA = setMark(r({ wants: [{ date: b.date, shiftId: b.shiftId }] }), a.date, a.shiftId, 2)
+  const outB = setMark(r({ wants: [{ date: a.date, shiftId: a.shiftId }] }), b.date, b.shiftId, 1)
+  assert.equal(tradeMatch(s.config, { [a.memberId]: outA, [b.memberId]: outB }, moves), 'full')
+  assert.equal(tradeMatch(s.config, { [a.memberId]: outA, [b.memberId]: r({ wants: [{ date: a.date, shiftId: a.shiftId }] }) }, moves), 'partial')
+  assert.equal(tradeMatch(s.config, { [a.memberId]: r({}), [b.memberId]: r({}) }, moves), 'none')
+  assert.equal(tradeMatch(s.config, { [a.memberId]: outA }, moves), 'unknown')
+})
+
+test('days of the week someone would rather not work: a light wish the trades weigh', async () => {
+  const { tradeModel } = await import('./adjust.ts')
+  const s = school()
+  const me = s.config.members[0].id
+  const base = s.config.baseline!.students
+  const mine = base.filter((x) => x.memberId === me)
+  const day = new Date(`${mine[0].date}T00:00:00Z`).getUTCDay()
+  const m = tradeModel(s.config, { [me]: resp({ avoidDays: [day] }) }, base, { likeForLike: false })
+  const list = m.cells.map((_, i) => i).filter((i) => m.owner[i] === 0)
+  assert.ok(m.parts(0, list).weekdays >= 1)
+  const without = tradeModel(s.config, { [me]: resp({}) }, base, { likeForLike: false })
+  assert.ok(m.personCost(0, list) > without.personCost(0, list))
+})
+
+test('answers from notes: the AI reply becomes new answers per person and trades made in person', async () => {
+  const { buildAnswersPrompt, importAnswersReply } = await import('./answersAi.ts')
+  const s = school()
+  const c = s.config
+  const base = c.baseline!.students
+  const [p, q] = c.members
+  const pShift = base.find((x) => x.memberId === p.id)!
+  const qShift = base.find((x) => x.memberId === q.id && x.date !== pShift.date)!
+  const name = (id: string) => c.shifts.find((x) => x.id === id)!.name
+  s.responses[p.id] = setMark(resp({ note: 'อยากรวบเวร ไม่อยากอยู่วันจันทร์' }), pShift.date, pShift.shiftId, 4)
+  const prompt = buildAnswersPrompt(c, s.responses, base)
+  assert.match(prompt, /อยากรวบเวร/)
+  assert.match(prompt, /wayneday-answers/)
+  const reply = '```json\n' + JSON.stringify({
+    format: 'wayneday-answers',
+    people: [{ member: p.name, why: 'แก้ตามโน้ต', set: { pattern: 'grouped', avoidDays: ['Mon'], cant: [] } }, { member: 'Nobody', set: {} }],
+    tradesDone: [{ a: p.name, aGives: { date: pShift.date, shift: name(pShift.shiftId) }, b: q.name, bGives: { date: qShift.date, shift: name(qShift.shiftId) } }],
+  }) + '\n```'
+  const r = importAnswersReply(reply, c, s.responses, base)
+  assert.ok(r.ok)
+  if (!r.ok) return
+  const after = r.result.people[0].after
+  assert.equal(after.preference, 'dense')
+  assert.equal(after.minInterval, 0)
+  assert.deepEqual(after.avoidDays, [1])
+  assert.deepEqual(after.unavailable, [])
+  assert.equal(r.result.trades.length, 1)
+  assert.equal(r.result.skipped.length, 1, 'the unknown person')
+})

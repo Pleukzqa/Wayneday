@@ -319,6 +319,26 @@ for (const [kind, makeStore] of stores) {
       }
     })
 
+    test('access keys: the owner makes one (shown once), it runs the session as a co-host, and stops when removed', async () => {
+      const alice = await signIn('alice@example.com')
+      const { code } = (await call('POST', '/sessions', { body: {}, account: alice })).body
+      await call('PUT', `/sessions/${code}/config`, { body: { members: [{ id: 'm', name: 'M', type: 'student' }] }, account: alice })
+      const m = (await call('POST', `/sessions/${code}/claim`, { body: { memberId: 'm', pin: '1234' } })).body.memberToken as string
+      await call('PUT', `/sessions/${code}/responses/m`, { body: { note: 'private' }, bearer: m })
+      assert.equal((await call('POST', `/sessions/${code}/keys`, { body: { action: 'add', name: 'Claude' }, bearer: m })).status, 403)
+      const made = (await call('POST', `/sessions/${code}/keys`, { body: { action: 'add', name: 'Claude' }, account: alice })).body
+      assert.match(made.newKey, /^wk_/)
+      assert.deepEqual(made.keys.map((k: { name: string }) => k.name), ['Claude'])
+      const asKey = (await call('GET', `/sessions/${code}`, { bearer: made.newKey })).body
+      assert.equal(asKey.me.isHost, true)
+      assert.equal(asKey.me.hostRole, 'cohost')
+      assert.equal(asKey.session.responses.m.note, 'private', 'a host sees notes')
+      assert.equal(asKey.newKey, undefined, 'never shown again')
+      assert.equal((await call('GET', `/sessions/${code}`, { bearer: 'wk_wrong' })).body.me.isHost, false)
+      await call('POST', `/sessions/${code}/keys`, { body: { action: 'remove', id: made.keys[0].id }, account: alice })
+      assert.equal((await call('GET', `/sessions/${code}`, { bearer: made.newKey })).body.me.isHost, false)
+    })
+
     test('"I’m ready!" is kept with the answers, and can be taken back', async () => {
       const alice = await signIn('alice@example.com')
       const { code } = (await call('POST', '/sessions', { body: {}, account: alice })).body

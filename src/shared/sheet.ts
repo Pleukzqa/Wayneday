@@ -1,7 +1,7 @@
 // A premade roster as plain tables for a Google Sheet to pull in live (=IMPORTDATA of the session's sheet.csv):
 // the roster in the school's layout, each person's view, and the trades. In Thai, like the school's sheets.
 
-import { schoolTable, tradesBetween } from './adjust.ts'
+import { schoolTable, tradeMatch, tradesBetween } from './adjust.ts'
 import { shiftPoints } from './calendar.ts'
 import { markOn, CANT, type PublicSession, type StudentAssignment } from './types.ts'
 import { plannedStudents, projectedStudents, workingStudents } from './ops.ts'
@@ -118,7 +118,8 @@ export function peopleSheet(s: Sess): string[][] {
 /** Every trade with its status, newest first; and, at the end, how the roster on the way differs from the school's. */
 export function tradesSheet(s: Sess): string[][] {
   const STATUS = { suggested: 'รอคำตอบ', agreed: 'ทุกคนตกลง รออนุมัติ', done: 'แลกแล้ว', declined: 'ไม่แลก', stale: 'ใช้ไม่ได้แล้ว' }
-  const out: string[][] = [['#', 'สถานะ', 'การแลก', 'ตกลงแล้ว', 'เสนอโดย']]
+  const MATCH = { full: '🟢 ตรงกันเต็ม', partial: '🟡 บางส่วน', none: '⚪ ไม่ตรง', unknown: '❔ ไม่ทราบ' }
+  const out: string[][] = [['#', 'สถานะ', 'การแลก', 'ตกลงแล้ว', 'เสนอโดย', 'ตรงกัน']]
   const list = [...(s.trades ?? [])].sort((a, b) => b.createdAt - a.createdAt)
   list.forEach((tr, i) => {
     const text =
@@ -126,14 +127,14 @@ export function tradesSheet(s: Sess): string[][] {
         ? `${name(s, tr.moves[0].memberId)} ${where(s, tr.moves[0].from)} ⇄ ${name(s, tr.moves[1].memberId)} ${where(s, tr.moves[1].from)}`
         : tr.moves.map((m) => `${name(s, m.memberId)} ให้ ${where(s, m.from)} รับ ${where(s, m.to)}`).join('; ')
     const by = tr.by ? (tr.by === 'host' ? 'ผู้จัด' : name(s, tr.by)) : 'Wayneday'
-    out.push([String(i + 1), STATUS[tr.status], text, tr.agreed.map((id) => name(s, id)).join(', '), by])
+    out.push([String(i + 1), STATUS[tr.status], text, tr.agreed.map((id) => name(s, id)).join(', '), tr.inPerson ? 'แลกกันเอง' : by, tr.inPerson ? '' : MATCH[tradeMatch(s.config, s.responses, tr.moves)]])
   })
-  if (!list.length) out.push(['', '', 'ยังไม่มีการแลก', '', ''])
+  if (!list.length) out.push(['', '', 'ยังไม่มีการแลก', '', '', ''])
   // Everything that differs from the school's roster once the agreed trades are made, for the coordinator.
   const school = s.config.baseline?.students ?? []
   const planned = tradesBetween(school, plannedStudents(s))
-  out.push(['', '', '', '', ''], ['', 'รวมการเปลี่ยนจากตารางของคณะ (แลกแล้ว + ตกลงแล้ว)', '', '', ''])
-  planned.forEach((tr, i) => out.push([String(i + 1), '', tr.moves.map((m) => `${name(s, m.memberId)} ให้ ${where(s, m.from)} รับ ${where(s, m.to)}`).join('; '), '', '']))
+  out.push(['', '', '', '', '', ''], ['', 'รวมการเปลี่ยนจากตารางของคณะ (แลกแล้ว + ตกลงแล้ว)', '', '', '', ''])
+  planned.forEach((tr, i) => out.push([String(i + 1), '', tr.moves.map((m) => `${name(s, m.memberId)} ให้ ${where(s, m.from)} รับ ${where(s, m.to)}`).join('; '), '', '', '']))
   return out
 }
 

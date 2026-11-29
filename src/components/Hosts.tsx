@@ -7,12 +7,15 @@ import ConfirmButton from './ConfirmButton.tsx'
 import { GoogleButton } from './GoogleButton.tsx'
 import type { SessionProps } from './props.ts'
 
-export function HostsCard({ code, me, mutate, hosts }: Pick<SessionProps, 'code' | 'me' | 'mutate'> & { hosts: HostInfo[] }) {
+export function HostsCard({ code, me, mutate, hosts, keys }: Pick<SessionProps, 'code' | 'me' | 'mutate'> & { hosts: HostInfo[]; keys: { id: string; name: string; createdAt: number }[] }) {
   const account = useAccount()
   const [email, setEmail] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const owner = me.hostRole === 'owner'
+  const [keyName, setKeyName] = useState('Claude')
+  const [newKey, setNewKey] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
 
   async function run(fn: () => Promise<unknown>) {
     setBusy(true)
@@ -73,6 +76,64 @@ export function HostsCard({ code, me, mutate, hosts }: Pick<SessionProps, 'code'
           </p>
         </>
       )}
+      <details className="access-keys">
+        <summary>🔑 {t('Access keys for tools ({n})', { n: keys.length })}</summary>
+        <p className="muted small">
+          {t('A key lets a tool you trust (e.g. Claude) run this session as a co-host: read everyone’s answers and notes, change answers, send and approve trades. Anyone with the key can do that, so keep it secret, and remove it when you’re done.')}
+        </p>
+        {keys.length > 0 && (
+          <ul className="host-list">
+            {keys.map((k) => (
+              <li key={k.id}>
+                <span>
+                  <strong>{k.name}</strong> <span className="muted small">{new Date(k.createdAt).toLocaleDateString()}</span>
+                </span>
+                <ConfirmButton className="link" disabled={busy} onConfirm={() => void run(() => mutate(() => api.removeKey(code, k.id)))}>
+                  {t('Remove')}
+                </ConfirmButton>
+              </li>
+            ))}
+          </ul>
+        )}
+        {owner && (
+          <form
+            className="row wrap align-end"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void run(async () => {
+                const v = await mutate(() => api.addKey(code, keyName.trim()))
+                setNewKey(v.newKey ?? null)
+                setCopied(false)
+              })
+            }}
+          >
+            <label className="grow">
+              {t('Name')}
+              <input value={keyName} maxLength={40} onChange={(e) => setKeyName(e.target.value)} />
+            </label>
+            <button disabled={busy || !keyName.trim()}>🔑 {t('Make a key')}</button>
+          </form>
+        )}
+        {newKey && (
+          <div className="alert small">
+            <p>
+              <strong>{t('Copy it now: it won’t be shown again.')}</strong>
+            </p>
+            <code className="mono key-text">{newKey}</code>{' '}
+            <button
+              type="button"
+              onClick={() =>
+                void navigator.clipboard?.writeText(newKey).then(() => {
+                  setCopied(true)
+                })
+              }
+            >
+              {copied ? `✓ ${t('Copied')}` : `📋 ${t('Copy')}`}
+            </button>
+            <p className="muted">{t('Paste it only where the tool asks for it securely, never in a chat.')}</p>
+          </div>
+        )}
+      </details>
       {error && <p className="error small">{error}</p>}
     </section>
   )

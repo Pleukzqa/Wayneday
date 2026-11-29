@@ -99,6 +99,9 @@ export const api = {
     call<SessionView>(code, 'POST', `/sessions/${code}/swaps`, body),
   actOnSwap: (code: string, id: string, action: SwapAction) => call<SessionView>(code, 'POST', `/sessions/${code}/swaps/${id}`, action),
   suggestTrades: (code: string, trades: TradeProposal['moves'][]) => call<SessionView>(code, 'POST', `/sessions/${code}/trades`, { trades }),
+  addKey: (code: string, name: string) => call<SessionView>(code, 'POST', `/sessions/${code}/keys`, { action: 'add', name }),
+  removeKey: (code: string, id: string) => call<SessionView>(code, 'POST', `/sessions/${code}/keys`, { action: 'remove', id }),
+  recordTrade: (code: string, moves: TradeProposal['moves']) => call<SessionView>(code, 'POST', `/sessions/${code}/record-trade`, { moves }),
   proposeTrade: (code: string, moves: TradeProposal['moves']) => call<SessionView>(code, 'POST', `/sessions/${code}/propose-trade`, { moves }),
   actOnTrade: (code: string, id: string, action: TradeAction) => call<SessionView>(code, 'POST', `/sessions/${code}/trades/${id}`, { action }),
   requestJoin: (code: string, name: string, type: MemberType, pin: string) =>

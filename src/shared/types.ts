@@ -301,6 +301,8 @@ export interface MemberResponse {
   preference: Preference
   /** Premade roster: they asked for their shifts spread out (with `preference` 'distributed'); trades weigh it. */
   spread?: boolean
+  /** Days of the week they'd rather not work (0 = Sunday … 6 = Saturday): a light wish, weaker than a ! mark. */
+  avoidDays?: number[]
   /** Minimum number of days between the dates of two shifts (1 = consecutive days allowed). */
   minInterval: number
   /** Dates (YYYY-MM-DD) the member can't work at all. */
@@ -531,6 +533,8 @@ export interface TradeProposal {
   declinedBy?: string
   /** Who proposed it (a member id, or 'host'); none = Wayneday's suggestion sent by a host. */
   by?: string
+  /** Made in person and recorded by a host (done without anyone agreeing in Wayneday). */
+  inPerson?: boolean
   createdAt: number
   resolvedAt?: number
 }

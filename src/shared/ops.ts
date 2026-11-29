@@ -508,6 +508,36 @@ export function proposeTrade(s: PublicSession, actor: Actor, moves: TradeProposa
   return tr
 }
 
+/**
+ * Hosts: a trade already made in person (everyone in it agreed outside Wayneday): recorded as done straight away, so
+ * everyone answers and trades on the roster with it made. An open trade with the same moves is closed as done.
+ */
+export function recordTrade(s: PublicSession, actor: Actor, moves: TradeProposal['moves']): TradeProposal {
+  if (!actor.isHost) throw new OpError(403, 'Only the host can record a trade made in person')
+  if (!s.config.baseline) throw new OpError(409, 'Trades are for a premade roster')
+  if (!validMoves(moves, 12)) throw new OpError(400, 'A trade is between 2–12 different people')
+  if (!withTrade(workingStudents(s), moves)) throw new OpError(409, 'This trade doesn’t fit the roster as it stands')
+  const now = Date.now()
+  const open = (s.trades ?? []).find((x) => (x.status === 'suggested' || x.status === 'agreed') && sameMoves(x.moves, moves))
+  const tr: TradeProposal = open ?? { id: newId(), moves: copyMoves(moves), agreed: [], status: 'done', by: 'host', createdAt: now }
+  tr.agreed = tr.moves.map((m) => m.memberId)
+  tr.status = 'done'
+  tr.inPerson = true
+  tr.resolvedAt = now
+  if (!open) s.trades = [...(s.trades ?? []), tr].slice(-300)
+  const sched = s.schedule
+  const published = sched && withTrade(sched.students, tr.moves)
+  if (sched && published) s.schedule = { ...sched, students: published, presenters: sched.presenters.map((p) => ({ ...p })) }
+  const fresh = { assignments: [], students: workingStudents(s), presenters: [] }
+  for (const o of s.trades ?? []) {
+    if ((o.status === 'suggested' || o.status === 'agreed') && !tradeFits(fresh, o.moves)) {
+      o.status = 'stale'
+      o.resolvedAt = now
+    }
+  }
+  return tr
+}
+
 export type TradeAction = 'agree' | 'unagree' | 'decline' | 'approve'
 
 export function actOnTrade(s: PublicSession, actor: Actor, id: string, action: TradeAction) {

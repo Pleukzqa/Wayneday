@@ -47,6 +47,10 @@ const WANT_GAIN = 1.5
 /** How much "cram my shifts together" counts: they chose it, so it counts without moving it up their order. */
 const CRAM_WEIGHT = 2
 const TRADE_COST = 1.5
+/** A shift on a day of the week someone would rather not work: half a ! (a light wish, not a request to trade). */
+const WEEKDAY_COST = 0.5
+/** How much a trade that matches what people asked for counts on top (they want out what the other wants in). */
+const MATCH_BONUS = { full: 3, partial: 1, none: 0, unknown: 0 }
 const THREE_WAY_COST = 2.5
 const KEEP_COST = 0.5
 const SPACING_COST = 1
@@ -147,6 +151,10 @@ export function personalWeights(config: SessionConfig, r: MemberResponse | undef
   return w
 }
 
+/** How well a trade fits what the people in it asked for (see tradeModel's matchOf). */
+export type Match = 'full' | 'partial' | 'none' | 'unknown'
+export const MATCH_ORDER: Record<Match, number> = { full: 0, partial: 1, none: 2, unknown: 3 }
+
 /** A person's own wishes on the shifts they'd hold, before weighing: what `personCost` adds up. */
 export interface WishParts {
   /** ✕ shifts × UNAVAILABLE_COST (a rule, counted in full). */
@@ -161,6 +169,8 @@ export interface WishParts {
   spacing: number
   pattern: number
   doctors: number
+  /** Shifts on days of the week they'd rather not work. */
+  weekdays: number
 }
 
 /**
@@ -236,6 +246,8 @@ export function tradeModel(
     return lvl === CANT ? -1 : lvl
   }
   const locked = resp.map((r) => new Set(r.locks.map((l) => `${l.date}|${l.shiftId}`)))
+  const avoidDays = studs.map((m) => new Set(responses[m.id]?.avoidDays ?? []))
+  const answered = studs.map((m) => Boolean(responses[m.id]))
 
   /** The cells each person holds, for an owner per cell. */
   const mine = (own: number[]) => {
@@ -255,6 +267,7 @@ export function tradeModel(
     let keep = 0
     let doctors = 0
     let hard = 0
+    let weekdays = 0
     const seen = new Set<string>()
     const left = new Map(basePlaces[p])
     for (const ci of list) {
@@ -263,6 +276,7 @@ export function tradeModel(
       days += lv < 0 ? UNAVAILABLE_COST : DAY_COST[lv]
       if (lv < 0) hard += UNAVAILABLE_COST
       exams += c.examPts
+      if (avoidDays[p].has(weekday(c.date))) weekdays++
       for (const d of c.workers) {
         if (seen.has(d)) doctors++
         seen.add(d)
@@ -285,13 +299,19 @@ export function tradeModel(
       if (resp[p].preference === 'dense') pattern = ds.filter((_, i) => gaps[i - 1] !== resp[p].minInterval && gaps[i] !== resp[p].minInterval).length * PATTERN_COST
       else pattern = gaps.filter((g) => g > (2 * period) / ds.length).length * PATTERN_COST
     }
-    return { hard, days, wanted, exams, keep, spacing, pattern, doctors }
+    return { hard, days, wanted, exams, keep, spacing, pattern, doctors, weekdays }
   }
   /** What a person's wishes cost, weighed by their own order (✕ is a rule: it counts in full whatever their order). */
   const weigh = (p: number, x: WishParts, withKeep = true) => {
     const w = own[p]
     return (
-      x.hard + w.days * (x.days - x.hard - WANT_GAIN * x.wanted) + w.exams * x.exams + (withKeep ? x.keep : 0) + w.spacing * x.spacing + w.pattern * x.pattern + w.doctors * x.doctors * REPEAT_COST
+      x.hard +
+      w.days * (x.days - x.hard - WANT_GAIN * x.wanted + WEEKDAY_COST * x.weekdays) +
+      w.exams * x.exams +
+      (withKeep ? x.keep : 0) +
+      w.spacing * x.spacing +
+      w.pattern * x.pattern +
+      w.doctors * x.doctors * REPEAT_COST
     )
   }
   const personCost = (p: number, list: number[]) => weigh(p, parts(p, list))
@@ -350,7 +370,27 @@ export function tradeModel(
     const c = cells[ci]
     return { date: c.date, shiftId: c.shiftId, ...(c.requirementId !== undefined ? { requirementId: c.requirementId } : {}), memberId: studs[p].id }
   }
-  return { studs, pIndex, resp, own, cells, owner, mine, levelOf, wants, parts, weigh, personCost, canTake, whyNot, fixedWhy, asAssignment, period }
+  /**
+   * How well a cycle of cells (the owner of each takes the next) matches what people asked for: full when every shift
+   * goes from someone who wants it out to someone who wants it in; partial when at least one does, or everyone in it
+   * gets something they asked for; unknown when someone in it hasn't answered.
+   */
+  const matchOf = (cycle: number[]): Match => {
+    const owners = cycle.map((ci) => owner[ci])
+    if (owners.some((p) => p < 0 || !answered[p])) return 'unknown'
+    // Shift cycle[k] goes from owners[k] to owners[k-1] (who takes the next cell).
+    const dirs = cycle.map((ci, k) => {
+      const giver = owners[k]
+      const taker = owners[(k - 1 + cycle.length) % cycle.length]
+      return { out: levelOf(giver, ci) !== 0, in: wants[taker].has(`${cells[ci].date}|${cells[ci].shiftId}`) }
+    })
+    if (dirs.every((d) => d.out && d.in)) return 'full'
+    if (dirs.some((d) => d.out && d.in)) return 'partial'
+    // Everyone gains: what they give is marked, or what they take is wanted.
+    const gains = owners.every((_, k) => dirs[k].out || dirs[(k + 1) % cycle.length].in)
+    return gains ? 'partial' : 'none'
+  }
+  return { studs, pIndex, resp, own, cells, owner, mine, levelOf, wants, parts, weigh, personCost, canTake, whyNot, fixedWhy, asAssignment, period, matchOf }
 }
 
 /**
@@ -438,7 +478,7 @@ export function adjustRoster(
         if (pb < 0 || pb === pa) continue
         if (cells[a].date === cells[b].date && cells[a].shiftId === cells[b].shiftId && cells[a].requirementId === cells[b].requirementId) continue
         if (!canTake(pa, b, a, held[pa]) || !canTake(pb, a, b, held[pb])) continue
-        const gain = current - costAfter([a, b]) - host.trades * TRADE_COST
+        const gain = current - costAfter([a, b]) - host.trades * TRADE_COST + host.requests * MATCH_BONUS[model.matchOf([a, b])]
         if (gain > 1e-9 && (!best || gain > best.gain)) best = { cycle: [a, b], gain }
       }
     }
@@ -455,7 +495,7 @@ export function adjustRoster(
             if (pc < 0 || pc === pa || pc === pb) continue
             // a's owner takes b, b's takes c, c's takes a.
             if (!canTake(pb, c, b, held[pb]) || !canTake(pc, a, c, held[pc])) continue
-            const gain = current - costAfter([a, b, c]) - host.trades * THREE_WAY_COST
+            const gain = current - costAfter([a, b, c]) - host.trades * THREE_WAY_COST + host.requests * MATCH_BONUS[model.matchOf([a, b, c])]
             if (gain > 1e-9 && (!best || gain > best.gain)) best = { cycle: [a, b, c], gain }
           }
         }
@@ -523,6 +563,8 @@ export interface TradeFit {
 export interface TradeIdea {
   moves: Trade['moves']
   fits: TradeFit[]
+  /** How well it matches what they asked for: full / partial / none / unknown (someone hasn't answered). */
+  match: Match
   /** Lower is better: what it costs everyone in it, by their own answers. */
   score: number
 }
@@ -580,6 +622,8 @@ export function findTradesFor(
     if (shape < -1e-9 && asked) good.push(resp[p].preference === 'dense' ? t('groups their shifts, as they asked') : t('spreads their shifts out, as they asked'))
     else if (shape > 1e-9 && asked) bad.push(resp[p].preference === 'dense' ? t('breaks up their grouped shifts') : t('less spread out than they asked'))
     else if (after.spacing > before.spacing) notes.push(t('the day before or after another of their shifts'))
+    if (after.weekdays > before.weekdays) notes.push(t('a day of the week they’d rather not'))
+    else if (after.weekdays < before.weekdays) good.push(t('off a day of the week they’d rather not'))
     if (after.exams - before.exams > 0.4) notes.push(t('closer to an exam'))
     else if (before.exams - after.exams > 0.4) good.push(t('further from an exam'))
     const sameDay = list.some((ci) => ci !== took && cells[ci].date === cells[took].date)
@@ -595,7 +639,7 @@ export function findTradesFor(
     const against = each.filter((x, k) => k > 0 && x.fit.fit === 'against').length
     // Others' wishes count a little more than the asker's own; going against someone counts most; three-way costs more.
     const score = each.reduce((n, x, k) => n + (k ? 1.2 : 1) * x.cost, 0) + against * 20 + (cycle.length - 2) * 3
-    return { moves, fits: each.map((x) => x.fit), score }
+    return { moves, fits: each.map((x) => x.fit), score, match: model.matchOf(cycle) }
   }
   const suits = (x: TradeIdea) => x.fits.slice(1).every((f) => f.fit !== 'against')
   const sameSpot = (x: number, y: number) => cells[x].date === cells[y].date && cells[x].shiftId === cells[y].shiftId
@@ -611,7 +655,8 @@ export function findTradesFor(
       return true
     })
   }
-  const byScore = (x: TradeIdea, y: TradeIdea) => Number(!suits(x)) - Number(!suits(y)) || x.score - y.score
+  // Trades that suit everyone first, best matched first (they want out what the other wants in), then the cheapest.
+  const byScore = (x: TradeIdea, y: TradeIdea) => Number(!suits(x)) - Number(!suits(y)) || MATCH_ORDER[x.match] - MATCH_ORDER[y.match] || x.score - y.score
 
   /** Three-way trades: I take one of `targets` (from q), q takes c (from r), r takes my shift. */
   const threeWay = (targets: number[], keep: number) => {
@@ -646,6 +691,40 @@ export function findTradesFor(
   const good = swaps.filter(suits)
   const ideas = good.length >= 3 ? good.slice(0, most) : onePer([...good, ...threeWay(others, 3), ...swaps.filter((x) => !suits(x))].sort(byScore)).slice(0, most)
   return { ideas }
+}
+
+/**
+ * How well a trade matches what the people in it asked for: full when every shift goes from someone who wants it out
+ * (marked ✕ or !) to someone who wants it in; partial when at least one does, or everyone gets something they asked
+ * for; none when it only fits; unknown when someone in it hasn't answered.
+ */
+export function tradeMatch(config: SessionConfig, responses: Record<string, MemberResponse>, moves: Trade['moves']): Match {
+  if (moves.some((m) => !responses[m.memberId])) return 'unknown'
+  const key = (x: { date: string; shiftId: string }) => `${x.date}|${x.shiftId}`
+  const school = config.baseline?.students ?? []
+  const wantsOf = (id: string) => {
+    const r = responses[id]!
+    const held = new Set(school.filter((x) => x.memberId === id).map(key))
+    return new Set([...(r.wants ?? []), ...r.locks.filter((l) => !held.has(key(l)))].map(key))
+  }
+  const dirs = moves.map((m) => {
+    const taker = moves.find((o) => o.memberId !== m.memberId && placeKey(o.to) === placeKey(m.from))
+    return { giver: m.memberId, taker: taker?.memberId, out: markOn(responses[m.memberId]!, m.from.date, m.from.shiftId) > 0, in: Boolean(taker && wantsOf(taker.memberId).has(key(m.from))) }
+  })
+  if (dirs.every((d) => d.out && d.in)) return 'full'
+  if (dirs.some((d) => d.out && d.in)) return 'partial'
+  const gains = moves.every((m) => dirs.some((d) => (d.giver === m.memberId && d.out) || (d.taker === m.memberId && d.in)))
+  return gains ? 'partial' : 'none'
+}
+
+/** The match in words, with its mark: 🟢 full, 🟡 partial, ⚪ none, ❔ unknown. */
+export function matchLabel(m: Match): string {
+  return {
+    full: `🟢 ${t('Full match: each gives a shift they want out that the other wants in')}`,
+    partial: `🟡 ${t('Partial match: it helps, but not both ways')}`,
+    none: `⚪ ${t('No match: nobody minds, nobody asked for it')}`,
+    unknown: `❔ ${t('Unknown: someone in it hasn’t answered')}`,
+  }[m]
 }
 
 /** How a roster differs from another (e.g. the school's): who left and who joined each place. */

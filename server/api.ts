@@ -1,10 +1,10 @@
 // REST API for sessions. Sessions are stored by a Store (Postgres or JSON files); the solver runs in the host's browser.
 
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import express, { type Request, type Response, type NextFunction } from 'express'
 import { isDate } from '../src/shared/dates.ts'
 import { peopleSheet, rosterSheet, toCsv, tradesSheet } from '../src/shared/sheet.ts'
-import { actOnSwap, actOnTrade, proposeTrade, suggestTrades, type TradeAction, addConcern, addNote, createJoin, removeConcern, removeReply, replyConcern, resolveConcern, visibleConcerns, voteConcern, decideJoin, OpError, readNote, removeArrangement, removeNote, requestSwap, saveArrangement, saveFeedback, saveResponse, visibleFeedback, visibleNotes, visibleResponses, visibleChanges, type SwapAction } from '../src/shared/ops.ts'
+import { actOnSwap, actOnTrade, proposeTrade, recordTrade, suggestTrades, type TradeAction, addConcern, addNote, createJoin, removeConcern, removeReply, replyConcern, resolveConcern, visibleConcerns, voteConcern, decideJoin, OpError, readNote, removeArrangement, removeNote, requestSwap, saveArrangement, saveFeedback, saveResponse, visibleFeedback, visibleNotes, visibleResponses, visibleChanges, type SwapAction } from '../src/shared/ops.ts'
 import {
   ANY_SHIFT,
   DEFAULT_STUDENTS,
@@ -48,7 +48,19 @@ interface StoredSession extends PublicSession {
   auth: Record<string, { salt: string; hash: string; tokens: string[] }>
   /** Join request id -> credentials that become the member's login once the host approves. */
   pendingAuth: Record<string, { salt: string; hash: string; token: string }>
+  /** Access keys a host made for a tool (e.g. Claude) to run the session as a co-host; only their hash is kept. */
+  keys?: AccessKey[]
 }
+
+interface AccessKey {
+  id: string
+  name: string
+  hash: string
+  createdAt: number
+  lastUsed?: number
+}
+
+const keyHash = (key: string) => createHash('sha256').update(key).digest('hex')
 
 const token = () => randomBytes(24).toString('base64url')
 const id = () => randomBytes(6).toString('base64url')
@@ -325,6 +337,9 @@ function cleanResponse(raw: unknown): MemberResponse {
   return {
     preference: r.preference === 'dense' ? 'dense' : 'distributed',
     ...(r.spread === true && r.preference !== 'dense' ? { spread: true } : {}),
+    ...(Array.isArray(r.avoidDays) && r.avoidDays.length
+      ? { avoidDays: [...new Set(arr(r.avoidDays, 7).map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort() }
+      : {}),
     minInterval: int(r.minInterval, 0, 60, 2),
     unavailable: [...new Set(arr(r.unavailable, 400).filter(isDate))],
     locks: arr(r.locks, 200)
@@ -495,7 +510,7 @@ export function createApi(opts: ApiOptions) {
   }
 
   function toPublic(s: StoredSession): PublicSession {
-    const { hostToken: _h, auth, pendingAuth: _p, hosts: _o, ...rest } = s
+    const { hostToken: _h, auth, pendingAuth: _p, hosts: _o, keys: _k, ...rest } = s
     return { ...rest, claimed: Object.keys(auth) }
   }
 
@@ -507,7 +522,9 @@ export function createApi(opts: ApiOptions) {
     const acct = account(req)
     const byToken = tokens.some((x) => safeEqual(x, s.hostToken))
     const byGoogle = acct ? s.hosts.find((h) => h.email === acct.email) : undefined
-    const hostRole: HostEntry['role'] | null = byToken || byGoogle?.role === 'owner' ? 'owner' : byGoogle ? 'cohost' : null
+    // An access key (made by a host for a tool) runs the session as a co-host.
+    const byKey = tokens.length > 0 && (s.keys ?? []).some((k) => tokens.some((x) => x.startsWith('wk_') && safeEqual(keyHash(x), k.hash)))
+    const hostRole: HostEntry['role'] | null = byToken || byGoogle?.role === 'owner' ? 'owner' : byGoogle || byKey ? 'cohost' : null
     const memberId = Object.entries(s.auth).find(([, a]) => a.tokens.some((x) => tokens.some((y) => safeEqual(x, y))))?.[0] ?? null
     const pendingJoinId = memberId
       ? null
@@ -540,7 +557,7 @@ export function createApi(opts: ApiOptions) {
       },
       me,
       organizers,
-      ...(me.isHost ? { hosts: s.hosts } : {}),
+      ...(me.isHost ? { hosts: s.hosts, keys: (s.keys ?? []).map((k) => ({ id: k.id, name: k.name, createdAt: k.createdAt })) } : {}),
     }
   }
 
@@ -714,6 +731,28 @@ export function createApi(opts: ApiOptions) {
           s.hosts = s.hosts.filter((x) => x !== h)
         } else throw new HttpError(400, 'Unknown action')
       })
+    }),
+  )
+
+  // Access keys: the owner makes one for a tool (shown once), any host can revoke it.
+  router.post(
+    '/sessions/:code/keys',
+    handle(async (req) => {
+      const b = (req.body ?? {}) as Record<string, unknown>
+      const action = str(b.action, 10)
+      let made = ''
+      const out = await mutate(req, code(req), (s, me) => {
+        if (!me.isHost) throw new HttpError(403, 'Only a host can manage access keys')
+        if (action === 'add') {
+          if (me.hostRole !== 'owner') throw new HttpError(403, 'Only the owner can make access keys')
+          if ((s.keys ?? []).length >= 5) throw new HttpError(400, 'A session can have up to 5 access keys')
+          made = `wk_${randomBytes(32).toString('base64url')}`
+          s.keys = [...(s.keys ?? []), { id: id(), name: str(b.name, 40).trim() || 'Key', hash: keyHash(made), createdAt: Date.now() }]
+        } else if (action === 'remove') {
+          s.keys = (s.keys ?? []).filter((k) => k.id !== str(b.id, 20))
+        } else throw new HttpError(400, 'Unknown action')
+      })
+      return made ? { ...(out as object), newKey: made } : out
     }),
   )
 
@@ -929,6 +968,19 @@ export function createApi(opts: ApiOptions) {
       )
       return mutate(req, code(req), (s, me) => {
         suggestTrades(s, me, trades)
+      })
+    }),
+  )
+
+  router.post(
+    '/sessions/:code/record-trade',
+    handle((req) => {
+      const moves = arr((req.body as { moves?: unknown })?.moves, 12).map((m) => {
+        const o = (m ?? {}) as Record<string, unknown>
+        return { memberId: str(o.memberId, 40), from: spot(o.from), to: spot(o.to) }
+      })
+      return mutate(req, code(req), (s, me) => {
+        recordTrade(s, me, moves)
       })
     }),
   )

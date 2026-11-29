@@ -11,6 +11,8 @@ import Expandable from './Expandable.tsx'
 import { MyPriorities, MySchoolShifts } from './SchoolRoster.tsx'
 import { workingStudents } from '../shared/ops.ts'
 import { answerConflicts } from '../shared/conflicts.ts'
+import { answerChanges, buildAnswersPrompt, importAnswersReply, type AnswersImport } from '../shared/answersAi.ts'
+import { tradeLines } from '../shared/adjust.ts'
 
 // 'mark' = can't work / would rather not, at the chosen level (0 = can't at all).
 type Tool = 'mark' | 'lock' | 'clear'
@@ -519,6 +521,8 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
       )}
       {me.isHost && config.baseline && (
         <HostAnswersCard
+          code={code}
+          mutate={mutate}
           session={session}
           respOf={respOf}
           who={editWho}
@@ -835,6 +839,8 @@ function ChangeLog({
  * to change by hand (keeps, trade-outs, trade-ins, grouped or spread out); they get a message with the reason.
  */
 function HostAnswersCard({
+  code,
+  mutate,
   session,
   respOf,
   who,
@@ -842,7 +848,7 @@ function HostAnswersCard({
   editOthers,
   canEdit,
   edit,
-}: {
+}: Pick<SessionProps, 'code' | 'mutate'> & {
   session: SessionProps['session']
   respOf: (memberId: string) => MemberResponse
   who: string
@@ -886,6 +892,7 @@ function HostAnswersCard({
           ))}
         </ul>
       )}
+      <AnswersFromNotes code={code} mutate={mutate} session={session} />
       <label className="inline">
         {t('Change the answers of')}{' '}
         <select value={who} onChange={(e) => setWho(e.target.value)}>
@@ -912,5 +919,110 @@ function HostAnswersCard({
         </div>
       )}
     </section>
+  )
+}
+
+/**
+ * Hosts: an AI reads everyone's notes and fixes the answers that don't match them, and lists trades made in person.
+ * Copy the prompt, paste the reply, check each change, then apply: each person gets the AI's reason as a message.
+ */
+function AnswersFromNotes({ code, mutate, session }: Pick<SessionProps, 'code' | 'mutate'> & { session: SessionProps['session'] }) {
+  const { config } = session
+  const [reply, setReply] = useState('')
+  const [read, setRead] = useState<AnswersImport | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const current = workingStudents(session)
+  const prompt = buildAnswersPrompt(config, session.responses, current)
+  const held = (id: string) => new Set(current.filter((x) => x.memberId === id).map((x) => `${x.date}|${x.shiftId}`))
+  return (
+    <details className="ai">
+      <summary>🤖 {t('Fix answers from the notes with an AI')}</summary>
+      <p className="small muted">
+        {t('Copy the prompt into Claude, ChatGPT or Gemini: it has everyone’s answers and notes (keep it private). Paste the reply, check each change, then apply. Each person gets the reason as a message; trades made in person are recorded as done.')}
+      </p>
+      <button
+        type="button"
+        onClick={() =>
+          void navigator.clipboard
+            ?.writeText(prompt)
+            .then(() => setMsg(t('Prompt copied.')))
+            .catch(() => setMsg(t('Select the text below and copy it.')))
+        }
+      >
+        {t('🤖 Copy AI prompt')}
+      </button>{' '}
+      <span className="muted small">{msg}</span>
+      <label>
+        {t('Paste the AI’s reply')}
+        <textarea rows={4} value={reply} onChange={(e) => setReply(e.target.value)} />
+      </label>
+      <button
+        type="button"
+        disabled={!reply.trim()}
+        onClick={() => {
+          const r = importAnswersReply(reply, config, session.responses, current)
+          if (!r.ok) {
+            setMsg(r.error)
+            setRead(null)
+          } else {
+            setRead(r.result)
+            setMsg(null)
+          }
+        }}
+      >
+        📥 {t('Read the reply')}
+      </button>
+      {read && (
+        <div className="stack-tight">
+          <ul className="small host-check">
+            {read.people.map((p) => (
+              <li key={p.memberId}>
+                <strong>{p.name}</strong> <span className="muted">— {p.why}</span>
+                {answerChanges(config, p.before, p.after, held(p.memberId)).map((line) => (
+                  <div key={line} className="mono tiny">
+                    {line}
+                  </div>
+                ))}
+              </li>
+            ))}
+          </ul>
+          {read.trades.length > 0 && (
+            <>
+              <p className="small">
+                <strong>🤝 {t('Trades made in person ({n})', { n: read.trades.length })}</strong>
+              </p>
+              <ul className="small">
+                {tradeLines(config, read.trades.map((moves) => ({ moves }))).map((l) => (
+                  <li key={l}>{l}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          {read.skipped.length > 0 && <p className="small warn-text">{t('Skipped: {list}', { list: read.skipped.join('; ') })}</p>}
+          <button
+            type="button"
+            className="primary"
+            disabled={busy || (!read.people.length && !read.trades.length)}
+            onClick={async () => {
+              setBusy(true)
+              try {
+                for (const p of read.people) await mutate(() => api.saveResponse(code, p.memberId, p.after, p.why || undefined))
+                for (const moves of read.trades) await mutate(() => api.recordTrade(code, moves))
+                setMsg(t('Applied: {a} people’s answers, {b} trades made in person.', { a: read.people.length, b: read.trades.length }))
+                setRead(null)
+                setReply('')
+              } catch (e) {
+                setMsg((e as Error).message)
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            ✅ {t('Apply all')}
+          </button>
+        </div>
+      )}
+    </details>
   )
 }

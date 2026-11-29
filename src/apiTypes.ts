@@ -26,6 +26,10 @@ export interface SessionView {
   me: Me
   /** Only sent to hosts. */
   hosts?: HostInfo[]
+  /** Access keys for tools (names only), only sent to hosts. */
+  keys?: { id: string; name: string; createdAt: number }[]
+  /** A key just made: shown once. */
+  newKey?: string
   organizers?: Organizer[]
 }
 export interface MySession {
