@@ -1,6 +1,6 @@
 // Session changes shared by the API server and the in-browser demo, so both enforce the same rules.
 import { followShifts } from './students.ts'
-import { DEFAULT_RESPONSE, FEEDBACK_QUESTIONS, missingReasons, STUDENT_SLOT, type AnswerChange, type Concern, type Draft, type Feedback, type HostNote, type JoinRequest, type MemberResponse, type MemberType, type PublicSession, type Roster, type StudentAssignment, type SwapRequest, type TradeProposal } from './types.ts'
+import { DEFAULT_RESPONSE, FEEDBACK_QUESTIONS, lockKey, missingReasons, STUDENT_SLOT, type AnswerChange, type Concern, type Draft, type Feedback, type HostNote, type JoinRequest, type MemberResponse, type MemberType, type PublicSession, type Roster, type StudentAssignment, type SwapRequest, type TradeProposal } from './types.ts'
 
 export interface Actor {
   isHost: boolean
@@ -449,6 +449,25 @@ export function projectedStudents(s: Pick<PublicSession, 'config' | 'schedule' |
   return cur
 }
 
+/**
+ * Shifts in trades still waiting for approval, as lock keys on the roster with the agreed trades made
+ * (plannedStudents): a shift in one can't go into another trade until it's done or dropped. `skipReplaceable`
+ * leaves out Wayneday's recommendations nobody has approved yet (a new recommendation replaces those).
+ */
+export function pendingKeys(s: Pick<PublicSession, 'trades'>, opts: { skipReplaceable?: boolean } = {}): string[] {
+  const out: string[] = []
+  for (const tr of s.trades ?? []) {
+    if (tr.status !== 'suggested' && tr.status !== 'agreed') continue
+    if (opts.skipReplaceable && replaceable(tr)) continue
+    // An agreed trade is already made in plannedStudents: each person now holds what they take.
+    for (const m of tr.moves) out.push(lockKey.student({ ...(tr.status === 'agreed' ? m.to : m.from), memberId: m.memberId }))
+  }
+  return out
+}
+
+/** Wayneday's recommendation that nobody in it has approved yet: a new recommendation replaces it. */
+const replaceable = (tr: TradeProposal) => tr.status === 'suggested' && !tr.by && tr.agreed.length === 0
+
 /** Does a trade fit the roster everyone answers on, or that roster once the agreed trades are made? */
 function fitsNowOrPlanned(s: PublicSession, moves: TradeProposal['moves']) {
   const roster = (students: StudentAssignment[]) => ({ assignments: [], students, presenters: [] })
@@ -467,12 +486,15 @@ export function suggestTrades(s: PublicSession, actor: Actor, trades: TradePropo
   if (!actor.isHost) throw new OpError(403, 'Only the host can send suggested trades')
   if (!s.config.baseline && !s.schedule) throw new OpError(409, 'Publish the roster first')
   const fresh: TradeProposal[] = []
+  // Shifts already in trades someone proposed or approved stay out of new recommendations (they'd contradict them).
+  const pending = new Set(pendingKeys(s, { skipReplaceable: true }))
   for (const moves of trades.slice(0, 100)) {
     if (!validMoves(moves, 12)) throw new OpError(400, 'A trade is between 2–12 different people')
     if (!fitsNowOrPlanned(s, moves)) throw new OpError(409, 'A suggested trade no longer fits the roster; suggest again')
+    if (moves.some((m) => pending.has(lockKey.student({ ...m.from, memberId: m.memberId })))) continue
     fresh.push({ id: newId(), moves: copyMoves(moves), agreed: [], status: 'suggested', createdAt: Date.now() })
   }
-  const kept = (s.trades ?? []).filter((x) => x.status !== 'suggested' || x.by)
+  const kept = (s.trades ?? []).filter((x) => !replaceable(x))
   s.trades = [...kept, ...fresh].slice(-300)
   return fresh
 }
@@ -499,6 +521,11 @@ export function proposeTrade(s: PublicSession, actor: Actor, moves: TradeProposa
   if (!fitsNowOrPlanned(s, moves)) throw new OpError(409, 'This trade no longer fits the roster')
   const live = (s.trades ?? []).filter((x) => x.status === 'suggested' || x.status === 'agreed')
   const same = live.find((x) => sameMoves(x.moves, moves))
+  // A shift already in a trade waiting for approval can't go into another one (it would contradict it).
+  const pending = new Set(pendingKeys(s))
+  if (!same && moves.some((m) => pending.has(lockKey.student({ ...m.from, memberId: m.memberId })))) {
+    throw new OpError(409, 'One of these shifts is already in a trade waiting for approval')
+  }
   const by = actor.memberId && mine ? actor.memberId : 'host'
   if (!same && live.filter((x) => x.by === by).length >= 30) throw new OpError(429, 'Too many open proposals; wait for answers first')
   const tr = same ?? { id: newId(), moves: copyMoves(moves), agreed: [], status: 'suggested' as const, by, createdAt: Date.now() }

@@ -9,11 +9,11 @@ import { personalOrder } from '../shared/priorities.ts'
 import { findTradesFor, findTradesForWant, matchLabel, tradeMatch, needsSchool, rosterDiff, tradeLines, tradesBetween, type AdjustOption, type Trade, type TradeFit } from '../shared/adjust.ts'
 import { importAiResult } from '../shared/ai.ts'
 import { api } from '../api.ts'
-import { plannedStudents, sameMoves, workingStudents, type TradeAction } from '../shared/ops.ts'
+import { pendingKeys, plannedStudents, sameMoves, workingStudents, type TradeAction } from '../shared/ops.ts'
 import type { SessionProps } from './props.ts'
 import { adjustInBackground } from '../runSolver.ts'
 import { exportSchoolXlsx } from '../export.ts'
-import { CANT, DEFAULT_RESPONSE, fullOrder, HOST_PRIORITIES, PERSONAL_PRIORITIES, markOn, setMark, type TradeProposal, type HostPriority, type MarkLevel, type MemberResponse, type PersonalPriority, type SessionConfig, type StudentAssignment } from '../shared/types.ts'
+import { CANT, DEFAULT_RESPONSE, fullOrder, HOST_PRIORITIES, lockKey, PERSONAL_PRIORITIES, markOn, setMark, type TradeProposal, type HostPriority, type MarkLevel, type MemberResponse, type PersonalPriority, type SessionConfig, type StudentAssignment } from '../shared/types.ts'
 
 type Edit = (fn: (c: SessionConfig) => SessionConfig) => void
 
@@ -505,7 +505,9 @@ export function SchoolOptions({
             setBusy(true)
             setError(null)
             try {
-              const found = await adjustInBackground(config, session.responses, start, schedule?.pinned, changeableFrom())
+              // Trades someone proposed or approved stay as they are: their shifts don't go into new recommendations.
+              const pinned = [...(schedule?.pinned ?? []), ...pendingKeys(session, { skipReplaceable: true })]
+              const found = await adjustInBackground(config, session.responses, start, pinned, changeableFrom())
               // Net trades from the roster as it stands: each person gives and takes once per trade.
               const withMoves = found.map((o) => ({ ...o, moves: tradesBetween(start, o.students) }))
               setOptions(withMoves)
@@ -726,6 +728,9 @@ export function TradeFinder({
   const [error, setError] = useState<string | null>(null)
   const from = changeableFrom()
   const students = useMemo(() => plannedStudents(session), [session])
+  // Shifts in trades waiting for approval (any of them): locked ⏳ so a new trade can't contradict them.
+  const pending = useMemo(() => pendingKeys(session), [session])
+  const isPending = (x: StudentAssignment) => pending.includes(lockKey.student(x))
   const mineNow = students.filter((x) => x.memberId === who && x.date >= from).sort((a, b) => (a.date + a.shiftId).localeCompare(b.date + b.shiftId))
   const give = mineNow.find((x) => placeKey(x) === giveKey)
   const { responses, schedule } = session
@@ -733,11 +738,12 @@ export function TradeFinder({
     const g = students.find((x) => x.memberId === who && x.date >= from && placeKey(x) === giveKey)
     const [date, shiftId] = wantKey.split('|')
     const want = wantKey ? { date, shiftId } : undefined
-    if (g) return findTradesFor(config, responses, students, who, g, want, { from, pinned: schedule?.pinned })
+    const opts = { from, pinned: schedule?.pinned, pending }
+    if (g) return findTradesFor(config, responses, students, who, g, want, opts)
     // Only the shift they want: Wayneday picks which of theirs to give for it.
-    if (want && who) return findTradesForWant(config, responses, students, who, want, { from, pinned: schedule?.pinned })
+    if (want && who) return findTradesForWant(config, responses, students, who, want, opts)
     return null
-  }, [giveKey, wantKey, who, students, config, responses, schedule, from])
+  }, [giveKey, wantKey, who, students, config, responses, schedule, from, pending])
   if (!config.baseline || (!iAmStudent && !me.isHost)) return null
   const shiftName = (id: string) => config.shifts.find((s) => s.id === id)?.name ?? ''
   const titleName = (id: string) => (id === me.memberId ? t('You') : (config.members.find((m) => m.id === id)?.name ?? '?'))
@@ -804,7 +810,9 @@ export function TradeFinder({
             <option value="">{wantKey ? t('Any — suggest') : t('Pick a shift')}</option>
             {mineNow.map((x) => (
               <option key={placeKey(x)} value={placeKey(x)}>
+                {isPending(x) ? '⏳ ' : ''}
                 {whereOf(config, x)}
+                {isPending(x) ? ` (${t('in a trade waiting for approval')})` : ''}
               </option>
             ))}
           </select>
@@ -826,6 +834,21 @@ export function TradeFinder({
       </div>
       {who && !mineNow.length && <p className="small muted">{t('No shifts left that can still be traded.')}</p>}
       {result?.stuck && <p className="alert small">{result.stuck}</p>}
+      {give &&
+        live
+          .filter((tr) => tr.moves.some((m) => m.memberId === who && placeKey(tr.status === 'agreed' ? m.to : m.from) === placeKey(give)))
+          .map((tr) => (
+            <div key={tr.id} className="trade-idea small">
+              <ul>
+                {tr.moves.map((m) => (
+                  <li key={m.memberId}>
+                    <strong>{titleName(m.memberId)}</strong>: {t('give {from}, take {to}', { from: whereOf(config, m.from), to: whereOf(config, m.to) })}
+                  </li>
+                ))}
+              </ul>
+              <TradeStatus trade={tr} me={me} names={titleName} act={(action) => void act(tr.id, action)} busy={busy} />
+            </div>
+          ))}
       {result?.asked && result.asked.length === 0 && <p className="small muted">{t('Nobody is on that shift.')}</p>}
       {result?.asked && (
         <ul className="small">

@@ -463,3 +463,30 @@ test('trade finder from the shift someone wants: Wayneday suggests which of thei
   }
   assert.ok(new Set(found.ideas.map((x) => x.moves[0].from.date)).size >= 1, 'it picks which of mine to give')
 })
+
+test('shifts in a trade waiting for approval are locked: no contradicting proposal, recommendation or finder idea', async () => {
+  const { proposeTrade, pendingKeys } = await import('./ops.ts')
+  const { findTradesFor } = await import('./adjust.ts')
+  const s = school()
+  s.config.anyKind = true
+  s.schedule = null
+  const base = s.config.baseline!.students
+  const me = s.config.members[0].id
+  const mine = base.find((x) => x.memberId === me)!
+  const ideas = findTradesFor(s.config, {}, base, me, mine).ideas.filter((x) => x.moves.length === 2)
+  const [first, second] = [ideas[0], ideas.find((x) => x.moves[1].memberId !== ideas[0].moves[1].memberId)!]
+  const tr = proposeTrade(s, as(me), first.moves)
+  assert.equal(pendingKeys(s).length, 2)
+  // The same shift of mine in another trade contradicts the one waiting.
+  assert.throws(() => proposeTrade(s, as(me), second.moves), OpError)
+  // Wayneday's recommendations leave it out too.
+  const fresh = suggestTrades(s, host, [second.moves])
+  assert.equal(fresh.length, 0)
+  // The finder says why.
+  const found = findTradesFor(s.config, {}, base, me, mine, undefined, { pending: pendingKeys(s) })
+  assert.match(found.stuck ?? '', /⏳/)
+  // Once it's declined, the shift is free again.
+  actOnTrade(s, as(first.moves[1].memberId), tr.id, 'decline')
+  assert.equal(pendingKeys(s).length, 0)
+  assert.equal(proposeTrade(s, as(me), second.moves).status, 'suggested')
+})

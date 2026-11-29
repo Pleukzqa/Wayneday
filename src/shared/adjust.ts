@@ -125,6 +125,8 @@ interface Cell {
   /** Date and shift slot: students in the same room are on duty together. */
   room: string
   tradable: boolean
+  /** In a trade waiting for approval. */
+  pending?: boolean
 }
 
 /** Rank weights from an order: the first gets the first weight, and so on. */
@@ -182,13 +184,15 @@ export function tradeModel(
   config: SessionConfig,
   responses: Record<string, MemberResponse>,
   students: StudentAssignment[],
-  settings: { likeForLike: boolean; from?: string; pinned?: string[] },
+  settings: { likeForLike: boolean; from?: string; pinned?: string[]; pending?: string[] },
 ) {
   const studs = config.members.filter((m) => m.type === 'student')
   const pIndex = new Map(studs.map((m, i) => [m.id, i]))
   const baseline = config.baseline?.students ?? students
   const from = settings.from ?? ''
   const pinned = new Set(settings.pinned ?? [])
+  // Shifts in trades waiting for approval: they can't go into another trade meanwhile.
+  const pending = new Set(settings.pending ?? [])
   const resp = studs.map((m) => studentResponse(config, responses, m.id))
   const own = studs.map((m) => {
     const w = personalWeights(config, responses[m.id])
@@ -225,7 +229,8 @@ export function tradeModel(
       kind: shiftKind(config, x),
       workers: duty.filter((a) => a.date === x.date && a.shiftId === x.shiftId).map((a) => a.memberId),
       room: `${x.date}|${x.shiftId}`,
-      tradable: Boolean(shift) && !clash && x.date >= from && !pinned.has(lockKey.student(x)) && shiftRuns(config, shift!, x.date),
+      tradable: Boolean(shift) && !clash && x.date >= from && !pinned.has(lockKey.student(x)) && !pending.has(lockKey.student(x)) && shiftRuns(config, shift!, x.date),
+      pending: pending.has(lockKey.student(x)),
     }
   })
   const owner = students.map((x) => pIndex.get(x.memberId) ?? -1)
@@ -363,6 +368,7 @@ export function tradeModel(
     if (c.tradable) return null
     const e = examClash(config, c.shiftId, c.date)
     if (e) return t('It clashes with {exam}: only the school can move it', { exam: e.name })
+    if (c.pending) return `⏳ ${t('It’s in a trade waiting for approval: approve it or say no thanks first')}`
     if (c.date < from) return t('It’s too soon to trade')
     return t('A host has locked it 📌')
   }
@@ -598,9 +604,9 @@ export function findTradesFor(
   memberId: string,
   give: StudentAssignment,
   want?: { date: string; shiftId: string },
-  opts: { from?: string; pinned?: string[]; most?: number; model?: ReturnType<typeof tradeModel> } = {},
+  opts: { from?: string; pinned?: string[]; pending?: string[]; most?: number; model?: ReturnType<typeof tradeModel> } = {},
 ): TradeSearch {
-  const model = opts.model ?? tradeModel(config, responses, students, { likeForLike: !config.anyKind, from: opts.from, pinned: opts.pinned })
+  const model = opts.model ?? tradeModel(config, responses, students, { likeForLike: !config.anyKind, from: opts.from, pinned: opts.pinned, pending: opts.pending })
   const { studs, cells, owner, levelOf, wants, parts, weigh, canTake, whyNot, fixedWhy, asAssignment, resp } = model
   const most = opts.most ?? 6
   const me = model.pIndex.get(memberId)
@@ -690,6 +696,13 @@ export function findTradesFor(
       const why = whyNot(me, b, a, held[me]) ?? whyNot(q, a, b, held[q]) ?? undefined
       return { memberId: studs[q].id, ...(why ? { why } : { idea: ideaOf([a, b]) }) }
     })
+    // People on it whose shift is already in a trade waiting for approval.
+    for (const i of cells.map((_, k) => k)) {
+      const c = cells[i]
+      if (c.pending && owner[i] >= 0 && owner[i] !== me && c.date === want.date && c.shiftId === want.shiftId) {
+        asked.push({ memberId: studs[owner[i]].id, why: `⏳ ${t('Their shift is in a trade waiting for approval')}` })
+      }
+    }
     const direct = asked.flatMap((x) => (x.idea ? [x.idea] : [])).sort(byScore)
     const ideas = direct.some(suits) ? direct : [...threeWay(targets, 3), ...direct]
     return { ideas: ideas.sort(byScore).slice(0, most), asked }
@@ -711,11 +724,11 @@ export function findTradesForWant(
   students: StudentAssignment[],
   memberId: string,
   want: { date: string; shiftId: string },
-  opts: { from?: string; pinned?: string[]; most?: number } = {},
+  opts: { from?: string; pinned?: string[]; pending?: string[]; most?: number } = {},
 ): TradeSearch {
   const mine = students.filter((x) => x.memberId === memberId && x.date >= (opts.from ?? '') && !(x.date === want.date && x.shiftId === want.shiftId))
   // One model for every shift tried (it doesn't change between them).
-  const model = tradeModel(config, responses, students, { likeForLike: !config.anyKind, from: opts.from, pinned: opts.pinned })
+  const model = tradeModel(config, responses, students, { likeForLike: !config.anyKind, from: opts.from, pinned: opts.pinned, pending: opts.pending })
   const ideas: TradeIdea[] = []
   const asked = new Map<string, NonNullable<TradeSearch['asked']>[number]>()
   for (const give of mine) {

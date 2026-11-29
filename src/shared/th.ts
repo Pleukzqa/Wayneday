@@ -1438,4 +1438,7 @@ export const TH: Record<string, string> = {
   "Open Setup": "ไปที่แท็บตั้งค่า",
   "How to trade shifts": "วิธีแลกเวร",
   "Next": "ถัดไป",
+  "in a trade waiting for approval": "อยู่ในการแลกที่รอยืนยัน",
+  "It’s in a trade waiting for approval: approve it or say no thanks first": "เวรนี้อยู่ในการแลกที่รอยืนยัน: กดยืนยันแลกหรือไม่เอาก่อน",
+  "Their shift is in a trade waiting for approval": "เวรของเขาอยู่ในการแลกที่รอยืนยัน",
 }
