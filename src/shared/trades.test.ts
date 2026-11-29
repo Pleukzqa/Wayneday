@@ -313,3 +313,26 @@ test('🔒 on a shift someone doesn’t hold (the grid’s “put me on it”) c
   assert.ok(opts.length > 0)
   assert.ok(opts[opts.length - 1].students.some((x) => x.memberId === me && x.date === theirs.date && x.shiftId === theirs.shiftId))
 })
+
+test('the sheet for Google Sheets: the school’s layout week by week, traded cells marked, a row per person, CSV quoted', async () => {
+  const { rosterSheet, peopleSheet, tradesSheet, toCsv, CHANGED } = await import('./sheet.ts')
+  const s = school()
+  s.schedule = null
+  const base = s.config.baseline!.students
+  const [a, b] = [base[0], base.find((x) => x.memberId !== base[0].memberId && x.date !== base[0].date)!]
+  const [tr] = suggestTrades(s, host, [swap(a, b)])
+  const before = rosterSheet(s)
+  const marked = (rows: string[][]) => rows.flat().filter((v) => v === CHANGED || v.endsWith(` ${CHANGED}`)).length
+  assert.equal(before.filter((r) => r[0] === '#').length, 2, 'two weeks')
+  assert.equal(marked(before), 0, 'nothing traded yet')
+  actOnTrade(s, as(a.memberId), tr.id, 'agree')
+  actOnTrade(s, as(b.memberId), tr.id, 'agree')
+  actOnTrade(s, host, tr.id, 'approve')
+  const after = rosterSheet(s)
+  assert.equal(marked(after), 4, 'two cells each for the two people')
+  const people = peopleSheet(s)
+  assert.equal(people.length, 1 + 6)
+  assert.match(people.find((r) => r[2] === s.config.members.find((m) => m.id === a.memberId)!.name)![10], /แลก/)
+  assert.match(tradesSheet(s)[1][1], /แลกแล้ว/)
+  assert.equal(toCsv([['a,b', 'say "hi"', 'x\ny']]), '"a,b","say ""hi""","x\ny"\r\n')
+})

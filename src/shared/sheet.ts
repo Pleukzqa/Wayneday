@@ -1,0 +1,131 @@
+// A premade roster as plain tables for a Google Sheet to pull in live (=IMPORTDATA of the session's sheet.csv):
+// the roster in the school's layout, each person's view, and the trades. In Thai, like the school's sheets.
+
+import { schoolTable, tradesBetween } from './adjust.ts'
+import { shiftPoints } from './calendar.ts'
+import { markOn, CANT, type PublicSession, type StudentAssignment } from './types.ts'
+import { plannedStudents, workingStudents } from './ops.ts'
+import { placeKey } from './students.ts'
+
+const DAYS = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์']
+const MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.']
+const at = (date: string) => new Date(`${date}T00:00:00Z`)
+/** "จันทร์ 30 พ.ย." */
+export const thaiDay = (date: string) => `${DAYS[at(date).getUTCDay()]} ${at(date).getUTCDate()} ${MONTHS[at(date).getUTCMonth()]}`
+/** "30/11" */
+const dm = (date: string) => `${at(date).getUTCDate()}/${at(date).getUTCMonth() + 1}`
+/** "08.00-16.00", "16.00-24.00", like the school's sheets. */
+const times = (start: string, end: string) => `${start.replace(':', '.')}-${(end === '00:00' ? '24:00' : end).replace(':', '.')}`
+/** A mark a cell carries when it isn't what the school set (a conditional format colours it). */
+export const CHANGED = '↺'
+
+type Sess = Pick<PublicSession, 'config' | 'schedule' | 'trades' | 'responses'>
+
+function people(s: Sess) {
+  return s.config.members
+    .filter((m) => m.type === 'student')
+    .map((m, i) => {
+      const [first, ...rest] = m.name.trim().split(/\s+/)
+      return { m, n: i + 1, code: /^[a-z]{1,4}\d{2,}$/i.test(m.id) ? m.id.toUpperCase() : '', first, last: rest.join(' ') }
+    })
+}
+
+const where = (s: Sess, x: StudentAssignment) => {
+  const shift = s.config.shifts.find((sh) => sh.id === x.shiftId)
+  const job = s.config.jobs.find((j) => j.id === shift?.requirements.find((r) => r.id === x.requirementId)?.jobId)?.name
+  return `${dm(x.date)} ${shift ? times(shift.start, shift.end) : ''}${job ? ` ${job}` : ''}`
+}
+const name = (s: Sess, id: string) => s.config.members.find((m) => m.id === id)?.name ?? '?'
+
+/** The roster as it stands (the school's with approved trades), week by week in the school's layout. */
+export function rosterSheet(s: Sess): string[][] {
+  const c = s.config
+  const students = workingStudents(s)
+  const ps = people(s)
+  const weeks = schoolTable(c, students)
+  const width = 4 + Math.max(0, ...weeks.map((w) => w.cols.length))
+  const pad = (row: string[]) => [...row, ...Array(Math.max(0, width - row.length)).fill('')]
+  const out: string[][] = [pad(['', '', '', '', `Rotation ${c.title}`])]
+  if (c.exams?.length) out.push(pad(['', '', '', '', `สอบ: ${c.exams.map((e) => `${e.name} ${dm(e.date)} ${times(e.start, e.end)}`).join(' · ')}`]))
+  out.push(pad(['', '', '', '', `${CHANGED} = ไม่ตรงกับตารางของคณะ (แลกแล้ว) · อัปเดตจาก Wayneday อัตโนมัติ`]))
+  weeks.forEach((w, k) => {
+    out.push(pad([]))
+    out.push(pad(['', '', '', '', `สัปดาห์ที่ ${k + 1} (${dm(w.dates[0])} – ${dm(w.dates[w.dates.length - 1])})`]))
+    out.push(pad(['#', 'รหัส', 'ชื่อ', 'นามสกุล', ...w.cols.map((col, i) => (i === 0 || w.cols[i - 1].date !== col.date ? thaiDay(col.date) : ''))]))
+    out.push(pad(['', '', '', '', ...w.cols.map((col) => times(col.start, col.end))]))
+    w.rows.forEach((r, i) => {
+      const p = ps[i]
+      out.push(pad([String(p.n), p.code, p.first, p.last, ...r.cells.map((v, j) => (r.changed[j] ? (v ? `${v} ${CHANGED}` : CHANGED) : v))]))
+    })
+  })
+  return out
+}
+
+const LEVEL = (l: number) => (l === CANT ? '✕' : '!'.repeat(l))
+
+/** One row per person: whether they've answered, their shifts now, what of theirs is still unmet, their trades. */
+export function peopleSheet(s: Sess): string[][] {
+  const c = s.config
+  const now = workingStudents(s)
+  const school = c.baseline?.students ?? now
+  const trades = s.trades ?? []
+  const out: string[][] = [['#', 'รหัส', 'ชื่อ-นามสกุล', 'ตอบแล้ว', 'เวร', 'แต้ม', 'เวรตอนนี้', 'ยังติดเวรที่ขอแลกออก', 'อยากแลกเข้า (ได้แล้ว ✓)', 'การแลกที่รออยู่', 'แลกแล้ว']]
+  for (const p of people(s)) {
+    const r = s.responses[p.m.id]
+    const mine = now.filter((x) => x.memberId === p.m.id).sort((a, b) => (a.date + a.shiftId).localeCompare(b.date + b.shiftId))
+    const held = new Set(school.filter((x) => x.memberId === p.m.id).map((x) => `${x.date}|${x.shiftId}`))
+    const status = !r ? 'ยังไม่ตอบ' : r.ready ? '✅ พร้อม' : '📝 ยังไม่กดพร้อม'
+    const pts = Math.round(mine.reduce((n, x) => n + shiftPoints(c, x.shiftId, x.date), 0) * 10) / 10
+    const marked = r ? mine.filter((x) => markOn(r, x.date, x.shiftId)).map((x) => `${where(s, x)} ${LEVEL(markOn(r, x.date, x.shiftId))}`) : []
+    const wants = r
+      ? [...(r.wants ?? []), ...r.locks.filter((l) => !held.has(`${l.date}|${l.shiftId}`))]
+          .filter((w, i, all) => all.findIndex((v) => v.date === w.date && v.shiftId === w.shiftId) === i)
+          .map((w) => {
+            const shift = c.shifts.find((sh) => sh.id === w.shiftId)
+            const got = mine.some((x) => x.date === w.date && x.shiftId === w.shiftId)
+            return `${dm(w.date)} ${shift ? times(shift.start, shift.end) : ''}${got ? ' ✓' : ''}`
+          })
+      : []
+    const line = (moves: (typeof trades)[number]['moves']) => {
+      const m = moves.find((x) => x.memberId === p.m.id)!
+      const to = moves.find((o) => o.memberId !== m.memberId && placeKey(o.to) === placeKey(m.from))
+      const from = moves.find((o) => o.memberId !== m.memberId && placeKey(o.from) === placeKey(m.to))
+      return to && from && to.memberId === from.memberId
+        ? `แลก ${where(s, m.from)} กับ ${name(s, to.memberId)} เป็น ${where(s, m.to)}`
+        : `ให้ ${where(s, m.from)} กับ ${to ? name(s, to.memberId) : '?'} · รับ ${where(s, m.to)} จาก ${from ? name(s, from.memberId) : '?'}`
+    }
+    const mineIn = (st: string[]) => trades.filter((tr) => st.includes(tr.status) && tr.moves.some((m) => m.memberId === p.m.id))
+    const open = mineIn(['suggested', 'agreed']).map((tr) => `${line(tr.moves)} (${tr.status === 'agreed' ? 'ทุกคนตกลง รออนุมัติ' : tr.agreed.includes(p.m.id) ? 'ตกลงแล้ว รอคนอื่น' : 'รอคุณตอบ'})`)
+    const done = mineIn(['done']).map((tr) => line(tr.moves))
+    out.push([String(p.n), p.code, p.m.name, status, String(mine.length), String(pts), mine.map((x) => where(s, x)).join('\n'), marked.join('\n'), wants.join('\n'), open.join('\n'), done.join('\n')])
+  }
+  return out
+}
+
+/** Every trade with its status, newest first; and, at the end, how the roster on the way differs from the school's. */
+export function tradesSheet(s: Sess): string[][] {
+  const STATUS = { suggested: 'รอคำตอบ', agreed: 'ทุกคนตกลง รออนุมัติ', done: 'แลกแล้ว', declined: 'ไม่แลก', stale: 'ใช้ไม่ได้แล้ว' }
+  const out: string[][] = [['#', 'สถานะ', 'การแลก', 'ตกลงแล้ว', 'เสนอโดย']]
+  const list = [...(s.trades ?? [])].sort((a, b) => b.createdAt - a.createdAt)
+  list.forEach((tr, i) => {
+    const text =
+      tr.moves.length === 2
+        ? `${name(s, tr.moves[0].memberId)} ${where(s, tr.moves[0].from)} ⇄ ${name(s, tr.moves[1].memberId)} ${where(s, tr.moves[1].from)}`
+        : tr.moves.map((m) => `${name(s, m.memberId)} ให้ ${where(s, m.from)} รับ ${where(s, m.to)}`).join('; ')
+    const by = tr.by ? (tr.by === 'host' ? 'ผู้จัด' : name(s, tr.by)) : 'Wayneday'
+    out.push([String(i + 1), STATUS[tr.status], text, tr.agreed.map((id) => name(s, id)).join(', '), by])
+  })
+  if (!list.length) out.push(['', '', 'ยังไม่มีการแลก', '', ''])
+  // Everything that differs from the school's roster once the agreed trades are made, for the coordinator.
+  const school = s.config.baseline?.students ?? []
+  const planned = tradesBetween(school, plannedStudents(s))
+  out.push(['', '', '', '', ''], ['', 'รวมการเปลี่ยนจากตารางของคณะ (แลกแล้ว + ตกลงแล้ว)', '', '', ''])
+  planned.forEach((tr, i) => out.push([String(i + 1), '', tr.moves.map((m) => `${name(s, m.memberId)} ให้ ${where(s, m.from)} รับ ${where(s, m.to)}`).join('; '), '', '']))
+  return out
+}
+
+/** Rows as CSV (quoted where needed). */
+export function toCsv(rows: string[][]): string {
+  const cell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
+  return rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n'
+}

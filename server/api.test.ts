@@ -34,7 +34,7 @@ async function serve(store: Store, googleClientId = 'test-client') {
     return { status: res.status, body: (await res.json()) as any }
   }
   const signIn = async (email: string) => (await call('POST', '/auth/google', { body: { credential: email } })).body.token as string
-  return { call, signIn, close: () => server.close() }
+  return { call, signIn, base, close: () => server.close() }
 }
 
 const stores: [string, () => Promise<Store>][] = [
@@ -52,7 +52,7 @@ if (process.env.TEST_DATABASE_URL) stores.push(['postgres', () => postgresStore(
 for (const [kind, makeStore] of stores) {
   describe(`API with ${kind} storage`, async () => {
     const store = await makeStore()
-    const { call, signIn, close } = await serve(store)
+    const { call, signIn, base, close } = await serve(store)
     after(close)
 
     test('hosting needs Google sign-in; the creator becomes the owner', async () => {
@@ -297,6 +297,26 @@ for (const [kind, makeStore] of stores) {
       const rs = (await call('GET', `/sessions/${code}`)).body.session.responses
       assert.equal(rs.m.spread, true)
       assert.equal(rs.n.spread, undefined, 'grouped and spread out at once: grouped')
+    })
+
+    test('the sheet.csv a Google Sheet pulls in: the school roster as CSV, never anyone’s note', async () => {
+      const alice = await signIn('alice@example.com')
+      const { code } = (await call('POST', '/sessions', { body: {}, account: alice })).body
+      const shifts = [{ id: 'd', name: 'Day', start: '08:00', end: '16:00', days: [1], requirements: [{ id: 'er', jobId: 'er', memberType: 'any', count: 1 }] }]
+      const members = [{ id: 'm', name: 'Mali Dee', type: 'student' }, { id: 'n', name: 'Nok Sai', type: 'student' }]
+      const at = (date: string, memberId: string) => ({ date, shiftId: 'd', requirementId: 'er', memberId })
+      const baseline = { students: [at('2026-12-07', 'm'), at('2026-12-14', 'n')], source: 'school.xlsx', importedAt: 5 }
+      await call('PUT', `/sessions/${code}/config`, { account: alice, body: { startDate: '2026-12-07', endDate: '2026-12-20', jobs: [{ id: 'er', name: 'ER' }], shifts, members, baseline } })
+      const m = (await call('POST', `/sessions/${code}/claim`, { body: { memberId: 'm', pin: '1234' } })).body.memberToken as string
+      await call('PUT', `/sessions/${code}/responses/m`, { body: { note: 'secret note' }, bearer: m })
+      for (const tab of ['roster', 'people', 'trades']) {
+        const res = await fetch(`${base}/sessions/${code}/sheet.csv?tab=${tab}`)
+        assert.equal(res.status, 200)
+        assert.match(res.headers.get('content-type') ?? '', /text\/csv/)
+        const text = await res.text()
+        assert.ok(!text.includes('secret note'))
+        if (tab === 'roster') assert.match(text, /Mali,Dee,ER/)
+      }
     })
 
     test('"I’m ready!" is kept with the answers, and can be taken back', async () => {

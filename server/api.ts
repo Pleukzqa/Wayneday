@@ -3,6 +3,7 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import express, { type Request, type Response, type NextFunction } from 'express'
 import { isDate } from '../src/shared/dates.ts'
+import { peopleSheet, rosterSheet, toCsv, tradesSheet } from '../src/shared/sheet.ts'
 import { actOnSwap, actOnTrade, proposeTrade, suggestTrades, type TradeAction, addConcern, addNote, createJoin, removeConcern, removeReply, replyConcern, resolveConcern, visibleConcerns, voteConcern, decideJoin, OpError, readNote, removeArrangement, removeNote, requestSwap, saveArrangement, saveFeedback, saveResponse, visibleFeedback, visibleNotes, visibleResponses, visibleChanges, type SwapAction } from '../src/shared/ops.ts'
 import {
   ANY_SHIFT,
@@ -647,6 +648,21 @@ export function createApi(opts: ApiOptions) {
         if (await write(s)) return { code: s.code, hostToken: s.hostToken }
       }
       throw new HttpError(503, 'Could not pick a free code — please try again')
+    }),
+  )
+
+  // A premade roster for a Google Sheet to pull in live: =IMPORTDATA(".../api/sessions/CODE/sheet.csv?tab=roster").
+  // Only what anyone with the code already sees (no notes or reasons).
+  router.get(
+    '/sessions/:code/sheet.csv',
+    handle(async (req, res) => {
+      const s = await read(req, code(req))
+      if (!s.config.baseline) throw new HttpError(404, 'Only for a roster that starts from the school’s')
+      const tab = String(req.query.tab ?? 'roster')
+      const seen = { ...s, responses: visibleResponses(s, { isHost: false, memberId: null }) }
+      const rows = tab === 'people' ? peopleSheet(seen) : tab === 'trades' ? tradesSheet(seen) : rosterSheet(seen)
+      res.set('Cache-Control', 'no-store')
+      res.type('text/csv; charset=utf-8').send(toCsv(rows))
     }),
   )
 
