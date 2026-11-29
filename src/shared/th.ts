@@ -1348,4 +1348,10 @@ export const TH: Record<string, string> = {
   "Partial match: it helps, but not both ways": "ตรงกันบางส่วน: ช่วยได้ แต่ไม่ตรงทั้งสองทาง",
   "No match: nobody minds, nobody asked for it": "ไม่ตรง: ไม่มีใครว่า แต่ก็ไม่มีใครขอ",
   "Unknown: someone in it hasn’t answered": "ไม่ทราบ: มีคนในการแลกที่ยังไม่ตอบ",
+  "Publish": "เผยแพร่",
+  "Shifts change only by trades: everyone in a trade agrees, a host approves, and the roster here changes.": "เวรเปลี่ยนได้ด้วยการแลกเท่านั้น: ทุกคนในการแลกเห็นด้วย ผู้จัดอนุมัติ แล้วตารางนี้จะเปลี่ยน",
+  "Tap one of your own shifts to find a trade for it.": "แตะเวรของคุณเพื่อหาคนแลก",
+  "Publish without a review period": "เผยแพร่โดยไม่มีช่วงตรวจ",
+  "Once your trades are done, add your shifts to your calendar.": "เมื่อแลกเสร็จแล้ว เพิ่มเวรลงปฏิทินของคุณ",
+  "roster published": "เผยแพร่ตารางแล้ว",
 }

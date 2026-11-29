@@ -70,7 +70,8 @@ export default function AvailabilityTab({ code, session, me, mutate }: SessionPr
     [pending, session.responses],
   )
   const canEdit = (memberId: string) =>
-    (me.memberId === memberId || (me.isHost && editOthers)) && (me.isHost || session.schedule?.status !== 'final')
+    // A school's roster keeps changing by trades, so answers stay open after it's published.
+    (me.memberId === memberId || (me.isHost && editOthers)) && (me.isHost || Boolean(config.baseline) || session.schedule?.status !== 'final')
 
   function remember(memberId: string) {
     const target = stroke.current ?? new Map<string, MemberResponse>()

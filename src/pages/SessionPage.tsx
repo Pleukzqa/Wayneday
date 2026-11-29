@@ -119,7 +119,7 @@ function Announcements({ session, me, go }: { session: SessionProps['session']; 
   const agreed = session.swaps.filter((s) => s.status === 'agreed')
   const joins = session.joinRequests.filter((r) => r.status === 'pending')
   const items: { key: string; text: string; tab: Tab; action: string; target?: string; icon?: string }[] = []
-  if (me.memberId && session.schedule?.status === 'final' && !session.feedback.some((f) => f.memberId === me.memberId)) {
+  if (me.memberId && !session.config.baseline && session.schedule?.status === 'final' && !session.feedback.some((f) => f.memberId === me.memberId)) {
     items.push({ key: 'feedback', icon: '⭐', text: t('The roster is final — tell the host how it went'), tab: 'roster', action: t('Give feedback'), target: 'feedback' })
   }
   for (const s of open.slice(0, 3)) {
@@ -166,6 +166,7 @@ function Announcements({ session, me, go }: { session: SessionProps['session']; 
 
 function statusText(s: SessionProps['session']) {
   if (!s.schedule) return `📝 ${t('collecting answers')}`
+  if (s.config.baseline) return `📢 ${t('roster published')}`
   if (s.schedule.status === 'final') return `✅ ${t('roster final')}`
   return Date.now() < s.schedule.reviewUntil ? `👀 ${t('roster in review')}` : `⏰ ${t('review period ended')}`
 }
@@ -273,7 +274,6 @@ function NextSteps({ session, go }: { session: SessionProps['session']; go: (t: 
       tab: 'roster',
     },
     { done: Boolean(session.schedule), text: t('Publish the roster for everyone to see'), tab: 'roster' },
-    { done: session.schedule?.status === 'final', text: t('Finalize, then send the changes to the school'), tab: 'roster' },
   ]
   const steps: { done: boolean; text: string; tab: Tab }[] = c.baseline ? school : [
     { done: c.shifts.length > 0 && c.shifts.some((s) => s.requirements.length), text: t('Set the period and shift slots'), tab: 'setup' },

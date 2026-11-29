@@ -484,17 +484,22 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
           )}
           {preview && (
             <div className="row wrap">
-              <label className="inline">{t("Concern period")} <input type="number" min={0} max={720} value={reviewHours} onChange={(e) => setReviewHours(Math.max(0, Number(e.target.value)))} /> {t("hours")}</label>
+              {/* A school's roster changes only by trades: no review period or concerns, it's simply published. */}
+              {!config.baseline && (
+                <label className="inline">{t("Concern period")} <input type="number" min={0} max={720} value={reviewHours} onChange={(e) => setReviewHours(Math.max(0, Number(e.target.value)))} /> {t("hours")}</label>
+              )}
               {practice ? (
                 <ConfirmButton
                   title={t('Not everyone is ready yet')}
                   confirmText={t('tap again to publish anyway')}
-                  onConfirm={() => void publish(preview.roster, preview.source, 'review')}
+                  onConfirm={() => void publish(preview.roster, preview.source, config.baseline ? 'final' : 'review')}
                 >
                   {t('📢 Publish anyway ({n} not ready)', { n: notReady.length })}
                 </ConfirmButton>
               ) : (
-                <button className="primary" onClick={() => void publish(preview.roster, preview.source, 'review')}>{t("📢 Publish for review")}</button>
+                <button className="primary" onClick={() => void publish(preview.roster, preview.source, config.baseline ? 'final' : 'review')}>
+                  {config.baseline ? `📢 ${t('Publish')}` : t('📢 Publish for review')}
+                </button>
               )}
               <button
                 onClick={() => {
@@ -591,7 +596,12 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
       )}
       {schedule && !preview && (
         <section className={`card status ${schedule.status}`}>
-          {schedule.status === 'final' ? (
+          {config.baseline ? (
+            <p>
+              <strong>📢 {t('Published')}</strong> {new Date(schedule.generatedAt).toLocaleString()}.{' '}
+              {t('Shifts change only by trades: everyone in a trade agrees, a host approves, and the roster here changes.')}
+            </p>
+          ) : schedule.status === 'final' ? (
             <p>
               <strong>{t("Final roster.")}</strong> {t("Published")} {new Date(schedule.generatedAt).toLocaleString()}{t(". Swaps still go through the host.")}</p>
           ) : inReview ? (
@@ -604,16 +614,24 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
               <strong>{t("Review period ended.")}</strong> {me.isHost ? t("Address the concerns, then finalize.") : t("Waiting for the host to finalize.")}
             </p>
           )}
-          {me.memberId && <p className="muted small">{t("Tap one of your own shifts to ask for a swap")}{inReview ? t(", or any other cell to raise a concern about that date") : ''}.</p>}
+          {me.memberId &&
+            (config.baseline ? (
+              <p className="muted small">{t('Tap one of your own shifts to find a trade for it.')}</p>
+            ) : (
+              <p className="muted small">{t("Tap one of your own shifts to ask for a swap")}{inReview ? t(", or any other cell to raise a concern about that date") : ''}.</p>
+            ))}
           {me.isHost && (
             <div className="row wrap">
-              {schedule.status === 'review' && (
+              {schedule.status === 'review' && !config.baseline && (
                 <button className="primary" onClick={() => void setStatus({ status: 'final' })}>{t("✅ Finalize")}</button>
               )}
-              {schedule.status === 'review' && (
+              {schedule.status === 'review' && !config.baseline && (
                 <button onClick={() => void setStatus({ reviewUntil: Math.max(now, schedule.reviewUntil) + 24 * 3_600_000 })}>{t("⏳ Extend review 24h")}</button>
               )}
-              {schedule.status === 'final' && (
+              {schedule.status === 'review' && config.baseline && (
+                <button className="primary" onClick={() => void setStatus({ status: 'final' })}>📢 {t('Publish without a review period')}</button>
+              )}
+              {schedule.status === 'final' && !config.baseline && (
                 <button onClick={() => void setStatus({ status: 'review', reviewUntil: now + 24 * 3_600_000 })}>{t("Reopen for review")}</button>
               )}
               {!edit ? (
@@ -747,8 +765,9 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
       {schedule && !preview && (!config.baseline || session.swaps.some((x) => x.status === 'open' || x.status === 'agreed')) && (
         <Swaps {...{ code, session, me, mutate }} draft={swapDraft} clearDraft={() => setSwapDraft(null)} />
       )}
-      {schedule && <Concerns {...{ code, session, me, mutate }} open={inReview} date={concernDate} setDate={setConcernDate} />}
-      {schedule && !preview && <FeedbackCard {...{ code, session, me, mutate }} />}
+      {/* A school's roster changes only by trades: no concerns or end-of-roster feedback (unless some were already raised). */}
+      {schedule && (!config.baseline || session.concerns.length > 0) && <Concerns {...{ code, session, me, mutate }} open={inReview} date={concernDate} setDate={setConcernDate} />}
+      {schedule && !preview && !config.baseline && <FeedbackCard {...{ code, session, me, mutate }} />}
       {!shown ? (
         me.isHost ? (
           <p className="muted">{t("Tap “Find arrangements” to see the possible rosters.")}</p>

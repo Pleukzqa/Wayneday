@@ -55,7 +55,6 @@ function guideFor(tab: GuideTab, role: Role, mode: Mode, hospital: boolean, publ
           t('In “Suggested trades”, approve the ones everyone in them agreed to, or decline one that doesn’t work.'),
           t('When people change their answers, press “Make the roster” again and send the new trades.'),
           t('“Find a trade for a shift” finds trades for anyone’s shift (pick “Whose shift”).'),
-          t('Answer concerns during the review, then press “✅ Finalize”. Trades still go through you after that.'),
           t('Send the changes to the school: “Copy for the coordinator”, or the Excel in the school’s layout.'),
         ],
       }
@@ -118,7 +117,7 @@ function guideFor(tab: GuideTab, role: Role, mode: Mode, hospital: boolean, publ
         t('Want a particular shift? Pick it under “Instead”: Wayneday says whether the people on it would mind, and finds a three-way trade if they would.'),
         t('Press “Propose in Wayneday”: the others see it under “Trades suggested for you” and agree or say no. Or copy it and arrange it in person.'),
         t('Once everyone agrees, a host approves it and the roster changes for everyone. A trade that no longer fits (one of its shifts moved) closes.'),
-        t('Tap any other date to raise a concern during the review. When it’s final, add your shifts to your calendar.'),
+        t('Once your trades are done, add your shifts to your calendar.'),
       ],
     }
   return school
@@ -144,7 +143,7 @@ function guideFor(tab: GuideTab, role: Role, mode: Mode, hospital: boolean, publ
 
 /** Remembered per tab, role and kind of roster; school-roster cards were rewritten for trading, and differ once published. */
 const keyOf = (tab: GuideTab, role: Role, mode: Mode, published: boolean) =>
-  mode === 'school' ? `wayneday:guide:school2${published && tab === 'roster' ? '-published' : ''}:${role}:${tab}` : `wayneday:guide:${mode}:${role}:${tab}`
+  mode === 'school' ? `wayneday:guide:school3${published && tab === 'roster' ? '-published' : ''}:${role}:${tab}` : `wayneday:guide:${mode}:${role}:${tab}`
 function seen(key: string) {
   try {
     return localStorage.getItem(key) === '1'
