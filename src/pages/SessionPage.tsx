@@ -137,10 +137,10 @@ function Announcements({ session, me, go }: { session: SessionProps['session']; 
   // Trades Wayneday suggested: waiting for my answer, or (hosts) agreed and waiting for approval.
   const trades = session.trades ?? []
   const forMe = trades.filter((x) => x.status === 'suggested' && me.memberId && x.moves.some((m) => m.memberId === me.memberId) && !x.agreed.includes(me.memberId))
-  if (forMe.length) items.push({ key: 'trades-me', icon: '🔁', text: t('{n} trade(s) suggested for you', { n: forMe.length }), tab: 'roster', action: t('See them'), target: 'trades' })
+  if (forMe.length) items.push({ key: 'trades-me', icon: '🔁', text: t('{n} trade(s) waiting for your approval', { n: forMe.length }), tab: 'roster', action: t('See them'), target: 'trades' })
   const toApprove = trades.filter((x) => x.status === 'agreed')
   if (me.isHost && toApprove.length) {
-    items.push({ key: 'trades-host', icon: '🔁', text: t('{n} trade(s) agreed and waiting for your approval', { n: toApprove.length }), tab: 'roster', action: t('Review'), target: 'trades' })
+    items.push({ key: 'trades-host', icon: '🔁', text: t('{n} trade(s) approved by everyone, waiting for you to confirm', { n: toApprove.length }), tab: 'roster', action: t('Review'), target: 'trades' })
   }
   if (me.isHost && joins.length) items.push({ key: 'joins', text: t('{names} asked to join', { names: joins.map((j) => j.name).join(', ') }), tab: 'setup', action: t('Review') })
   if (!items.length) return null
@@ -267,10 +267,10 @@ function NextSteps({ session, go }: { session: SessionProps['session']; go: (t: 
   const school: { done: boolean; text: string; tab: Tab }[] = [
     { done: Boolean(c.baseline), text: t('Import the school’s roster'), tab: 'setup' },
     { done: students.length > 0 && ready === students.length, text: t('Everyone marks their shifts to keep or trade and presses “I’m ready!” ({a}/{n} ready)', { a: ready, n: students.length }), tab: 'availability' },
-    { done: trades.length > 0, text: t('Make the roster and send the trades'), tab: 'roster' },
+    { done: trades.length > 0, text: t('Make the roster and recommend the trades'), tab: 'roster' },
     {
       done: trades.some((x) => x.status === 'done') && waiting === 0,
-      text: waiting ? t('Approve the trades everyone agreed to ({n} waiting)', { n: waiting }) : t('Approve the trades everyone agreed to'),
+      text: waiting ? t('Confirm the trades everyone approved ({n} waiting)', { n: waiting }) : t('Confirm the trades everyone approved'),
       tab: 'roster',
     },
     { done: Boolean(session.schedule), text: t('Publish the roster for everyone to see'), tab: 'roster' },

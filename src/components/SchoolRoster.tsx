@@ -523,7 +523,7 @@ export function SchoolOptions({
         <button type="button" onClick={() => onPick(start, t('The roster as it stands'))}>
           🏫 {t('The roster as it stands')}
         </button>
-        {open > 0 && <span className="small muted">{t('{n} suggestion(s) waiting for answers', { n: open })}</span>}
+        {open > 0 && <span className="small muted">{t('{n} recommendation(s) waiting for approval', { n: open })}</span>}
       </div>
       {options && options.length === 0 && <p className="small muted">{t('No trade helps: the roster already fits everyone’s answers as well as it can.')}</p>}
       {options && options.length > 0 && (
@@ -586,12 +586,12 @@ export function SendPreviewTrades({ code, session, mutate, students }: Pick<Sess
               }
             }}
           >
-            📨 {t('Send these {n} trade(s) to the people in them', { n: trades.length })}
+            ⭐ {t('Recommend these {n} trade(s) to the people in them', { n: trades.length })}
           </button>
-          <span className="muted small">{t('Replaces Wayneday’s earlier suggestions nobody has answered; trades people proposed or agreed stay.')}</span>
+          <span className="muted small">{t('Only recommendations: nothing changes until everyone in a trade approves it and a host confirms. Replaces earlier recommendations nobody has answered; trades people proposed or approved stay.')}</span>
         </div>
       )}
-      {sent > 0 && <p className="small">✅ {t('Sent. Each person sees their trades on the Roster tab and agrees or says no; you approve the agreed ones.')}</p>}
+      {sent > 0 && <p className="small">✅ {t('Recommended. Each person sees their trades on the Roster tab and approves or says no thanks; you confirm the ones everyone approved.')}</p>}
       {error && <p className="error small">{error}</p>}
     </div>
   )
@@ -911,19 +911,19 @@ export function TradeFinder({
  * proposed it), who still has to answer, and Agree / No thanks when it's waiting for them.
  */
 function TradeStatus({ trade, me, names, act, busy }: { trade: TradeProposal; me: SessionProps['me']; names: (id: string) => string; act: (a: TradeAction) => void; busy: boolean }) {
-  const from = !trade.by ? `💡 ${t('Sent as Wayneday’s suggestion')}` : trade.by === 'host' ? `📨 ${t('Proposed by {name}', { name: t('a host') })}` : `📨 ${t('Proposed by {name}', { name: names(trade.by) })}`
+  const from = !trade.by ? `⭐ ${t('Recommended by Wayneday')}` : trade.by === 'host' ? `📨 ${t('Proposed by {name}', { name: t('a host') })}` : `📨 ${t('Proposed by {name}', { name: names(trade.by) })}`
   const waiting = trade.moves.filter((m) => !trade.agreed.includes(m.memberId)).map((m) => names(m.memberId))
   const mine = Boolean(me.memberId && trade.moves.some((m) => m.memberId === me.memberId))
   const iAgreed = Boolean(me.memberId && trade.agreed.includes(me.memberId))
   return (
     <span className="small row wrap">
       <span>
-        {from} · {trade.status === 'agreed' ? t('Everyone agreed — waiting for a host to approve') : t('Waiting for {names}', { names: waiting.join(', ') })}
+        {from} · {trade.status === 'agreed' ? t('Everyone approved — waiting for a host to confirm') : t('Waiting for {names} to approve', { names: waiting.join(', ') })}
       </span>
       {mine && trade.status === 'suggested' && !iAgreed && (
         <>
           <button type="button" className="primary" disabled={busy} onClick={() => act('agree')}>
-            👍 {t('Agree')}
+            ✅ {t('Approve trade')}
           </button>
           <button type="button" className="link" disabled={busy} onClick={() => act('decline')}>
             {t('No thanks')}
@@ -932,7 +932,7 @@ function TradeStatus({ trade, me, names, act, busy }: { trade: TradeProposal; me
       )}
       {mine && iAgreed && trade.status === 'suggested' && (
         <button type="button" className="link" disabled={busy} onClick={() => act('unagree')}>
-          {t('Take back my agreement')}
+          {t('Take back my approval')}
         </button>
       )}
     </span>
@@ -1030,11 +1030,11 @@ export function TradesCard({ code, session, me, mutate }: SessionProps) {
   const agreed = list.filter((x) => x.status === 'agreed')
   return (
     <section className="card trades" id="trades">
-      <h2>🔁 {me.isHost ? t('Suggested trades') : t('Trades suggested for you')}</h2>
-      <p className="muted small">{t('Each trade happens when everyone in it agrees and a host approves it. Say no and it’s dropped; Wayneday can suggest another.')}</p>
+      <h2>🔁 {me.isHost ? t('Trades') : t('Your trades to approve')}</h2>
+      <p className="muted small">{t('A trade happens only when everyone in it approves it and a host confirms. ⭐ Wayneday’s are strong recommendations, nothing more: approve the ones you want, say no thanks to the rest.')}</p>
       {me.isHost && agreed.length > 1 && (
         <button type="button" className="primary" onClick={async () => { for (const x of agreed) await act(x.id, 'approve') }}>
-          ✅ {t('Approve all agreed ({n})', { n: agreed.length })}
+          ✅ {t('Confirm all approved ({n})', { n: agreed.length })}
         </button>
       )}
       <ul className="trade-list">
@@ -1046,7 +1046,7 @@ export function TradesCard({ code, session, me, mutate }: SessionProps) {
             <li key={tr.id} className={`trade ${tr.status}`}>
               <p className="small">
                 {tr.inPerson ? `🤝 ${t('Made in person')}` : matchLabel(tradeMatch(config, session.responses, tr.moves))}
-                {tr.by && !tr.inPerson && <span className="muted"> · {t('Proposed by {name}', { name: tr.by === 'host' ? t('a host') : name(tr.by) })}</span>}
+                {!tr.inPerson && <span className="muted"> · {tr.by ? t('Proposed by {name}', { name: tr.by === 'host' ? t('a host') : name(tr.by) }) : `⭐ ${t('Recommended by Wayneday')}`}</span>}
               </p>
               <ul className="small">
                 {tr.moves.map((m) => (
@@ -1059,9 +1059,9 @@ export function TradesCard({ code, session, me, mutate }: SessionProps) {
               </ul>
               <p className="small">
                 {tr.status === 'suggested'
-                  ? t('Waiting for {names}', { names: tr.moves.filter((m) => !tr.agreed.includes(m.memberId)).map((m) => name(m.memberId)).join(', ') })
+                  ? t('Waiting for {names} to approve', { names: tr.moves.filter((m) => !tr.agreed.includes(m.memberId)).map((m) => name(m.memberId)).join(', ') })
                   : tr.status === 'agreed'
-                    ? t('Everyone agreed — waiting for a host to approve')
+                    ? t('Everyone approved — waiting for a host to confirm')
                     : tr.status === 'done'
                       ? `✅ ${t('Done — the roster has changed')}`
                       : tr.status === 'declined'
@@ -1081,17 +1081,17 @@ export function TradesCard({ code, session, me, mutate }: SessionProps) {
                 <div className="row wrap">
                   {mine && !iAgreed && (
                     <button type="button" className="primary" onClick={() => void act(tr.id, 'agree')}>
-                      👍 {t('Agree')}
+                      ✅ {t('Approve trade')}
                     </button>
                   )}
                   {mine && iAgreed && tr.status === 'suggested' && (
                     <button type="button" onClick={() => void act(tr.id, 'unagree')}>
-                      {t('Take back my agreement')}
+                      {t('Take back my approval')}
                     </button>
                   )}
                   {me.isHost && tr.status === 'agreed' && (
                     <button type="button" className="primary" onClick={() => void act(tr.id, 'approve')}>
-                      ✅ {t('Approve')}
+                      ✅ {t('Confirm the trade')}
                     </button>
                   )}
                   {(mine || me.isHost) && (

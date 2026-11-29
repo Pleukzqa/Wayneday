@@ -108,7 +108,7 @@ export function peopleSheet(s: Sess): string[][] {
         : `ให้ ${where(s, m.from)} กับ ${to ? name(s, to.memberId) : '?'} · รับ ${where(s, m.to)} จาก ${from ? name(s, from.memberId) : '?'}`
     }
     const mineIn = (st: string[]) => trades.filter((tr) => st.includes(tr.status) && tr.moves.some((m) => m.memberId === p.m.id))
-    const open = mineIn(['suggested', 'agreed']).map((tr) => `${line(tr.moves)} (${tr.status === 'agreed' ? 'ทุกคนตกลง รออนุมัติ' : tr.agreed.includes(p.m.id) ? 'ตกลงแล้ว รอคนอื่น' : 'รอคุณตอบ'})`)
+    const open = mineIn(['suggested', 'agreed']).map((tr) => `${line(tr.moves)} (${tr.status === 'agreed' ? 'ทุกคนยืนยันแล้ว รอผู้จัดอนุมัติ' : tr.agreed.includes(p.m.id) ? 'ยืนยันแล้ว รอคนอื่น' : 'รอคุณยืนยัน'})`)
     const done = mineIn(['done']).map((tr) => line(tr.moves))
     out.push([String(p.n), p.code, p.m.name, status, String(mine.length), String(pts), mine.map((x) => where(s, x)).join('\n'), marked.join('\n'), wants.join('\n'), open.join('\n'), done.join('\n')])
   }
@@ -117,7 +117,7 @@ export function peopleSheet(s: Sess): string[][] {
 
 /** Every trade with its status, newest first; and, at the end, how the roster on the way differs from the school's. */
 export function tradesSheet(s: Sess): string[][] {
-  const STATUS = { suggested: 'รอคำตอบ', agreed: 'ทุกคนตกลง รออนุมัติ', done: 'แลกแล้ว', declined: 'ไม่แลก', stale: 'ใช้ไม่ได้แล้ว' }
+  const STATUS = { suggested: 'รอทุกคนยืนยัน', agreed: 'ทุกคนยืนยันแล้ว รอผู้จัดอนุมัติ', done: 'แลกแล้ว', declined: 'ไม่แลก', stale: 'ใช้ไม่ได้แล้ว' }
   const MATCH = { full: '🟢 ตรงกันเต็ม', partial: '🟡 บางส่วน', none: '⚪ ไม่ตรง', unknown: '❔ ไม่ทราบ' }
   const out: string[][] = [['#', 'สถานะ', 'การแลก', 'ตกลงแล้ว', 'เสนอโดย', 'ตรงกัน']]
   const list = [...(s.trades ?? [])].sort((a, b) => b.createdAt - a.createdAt)
@@ -126,7 +126,7 @@ export function tradesSheet(s: Sess): string[][] {
       tr.moves.length === 2
         ? `${name(s, tr.moves[0].memberId)} ${where(s, tr.moves[0].from)} ⇄ ${name(s, tr.moves[1].memberId)} ${where(s, tr.moves[1].from)}`
         : tr.moves.map((m) => `${name(s, m.memberId)} ให้ ${where(s, m.from)} รับ ${where(s, m.to)}`).join('; ')
-    const by = tr.by ? (tr.by === 'host' ? 'ผู้จัด' : name(s, tr.by)) : 'Wayneday'
+    const by = tr.by ? (tr.by === 'host' ? 'ผู้จัด' : name(s, tr.by)) : '⭐ Wayneday แนะนำ'
     out.push([String(i + 1), STATUS[tr.status], text, tr.agreed.map((id) => name(s, id)).join(', '), tr.inPerson ? 'แลกกันเอง' : by, tr.inPerson ? '' : MATCH[tradeMatch(s.config, s.responses, tr.moves)]])
   })
   if (!list.length) out.push(['', '', 'ยังไม่มีการแลก', '', '', ''])

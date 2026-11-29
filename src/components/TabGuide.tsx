@@ -50,9 +50,9 @@ function guideFor(tab: GuideTab, role: Role, mode: Mode, hospital: boolean, publ
     if (school && published)
       return {
         title: t('Roster: published — trades keep going'),
-        does: t('Everyone sees the published roster. Shifts still change, but only by trades: Wayneday suggests them, and anyone can find a trade for one of their shifts and propose it. Each trade you approve changes the published roster too.'),
+        does: t('Everyone sees the published roster. Shifts still change, but only by trades: Wayneday recommends them, and anyone can find a trade for one of their shifts and propose it. A trade happens when everyone in it approves and you confirm it; the published roster changes too.'),
         you: [
-          t('In “Suggested trades”, approve the ones everyone in them agreed to, or decline one that doesn’t work.'),
+          t('In “Trades”, confirm the ones everyone in them approved, or decline one that doesn’t work.'),
           t('When people change their answers, press “Make the roster” again and send the new trades.'),
           t('“Find a trade for a shift” finds trades for anyone’s shift (pick “Whose shift”).'),
           t('Send the changes to the school: “Copy for the coordinator”, or the Excel in the school’s layout.'),
@@ -64,7 +64,7 @@ function guideFor(tab: GuideTab, role: Role, mode: Mode, hospital: boolean, publ
           does: t('Wayneday finds the fewest trades that meet everyone’s trade-outs, trade-ins, keeps and grouped or spread-out shifts. Everyone answers on the school’s roster with approved trades made: nothing needs publishing.'),
           you: [
             t('Press “Make the roster” and look at the roster it makes: “Changes from the school’s roster” shows how each person trades.'),
-            t('Send the trades to the people in them. Each person agrees or says no; approve the ones everyone agreed to.'),
+            t('Recommend the trades to the people in them. Each person approves or says no thanks; confirm the ones everyone approved.'),
             t('“Find a trade for a shift” finds trades for one person’s shift.'),
             t('Publish the roster when you want everyone to see it as a table; trades keep working after that.'),
             t('Export: “Copy for the coordinator” lists every change.'),
@@ -111,12 +111,12 @@ function guideFor(tab: GuideTab, role: Role, mode: Mode, hospital: boolean, publ
   if (school && published)
     return {
       title: t('Roster: published — how to trade'),
-      does: t('The roster is out. Your shifts can still change, but only by a trade that everyone in it agrees to and a host approves.'),
+      does: t('The roster is out. Your shifts can still change, but only by a trade that everyone in it approves and a host confirms.'),
       you: [
         t('To trade a shift, tap it in the roster (or pick it in “Find a trade for a shift”). Wayneday lists who to swap with, best fit first, and why.'),
         t('Want a particular shift? Pick it under “Instead”: Wayneday says whether the people on it would mind, and finds a three-way trade if they would.'),
-        t('Press “Propose in Wayneday”: the others see it under “Trades suggested for you” and agree or say no. Or copy it and arrange it in person.'),
-        t('Once everyone agrees, a host approves it and the roster changes for everyone. A trade that no longer fits (one of its shifts moved) closes.'),
+        t('Press “Propose in Wayneday”: the others see it under “Your trades to approve” and approve or say no thanks. Or copy it and arrange it in person.'),
+        t('Once everyone approves, a host confirms it and the roster changes for everyone. A trade that no longer fits (one of its shifts moved) closes.'),
         t('Once your trades are done, add your shifts to your calendar.'),
       ],
     }
@@ -125,7 +125,7 @@ function guideFor(tab: GuideTab, role: Role, mode: Mode, hospital: boolean, publ
         title: t('Roster: your shifts and trades'),
         does: t('Your trades are here: the ones suggested for you, and how each person trades compared with the school’s roster.'),
         you: [
-          t('When a trade is suggested for you, press Agree or No thanks. It happens once everyone in it agrees and a host approves.'),
+          t('Wayneday’s ⭐ recommended trades are only recommendations: press Approve for the ones you want, or No thanks. A trade happens once everyone in it approves and a host confirms.'),
           t('Want to trade a shift? In “Find a trade for a shift”, pick it: Wayneday suggests who to trade with. Propose it in Wayneday or arrange it in person.'),
           t('When the host publishes the roster, it shows here as a table; trading works the same way.'),
         ],
@@ -143,7 +143,7 @@ function guideFor(tab: GuideTab, role: Role, mode: Mode, hospital: boolean, publ
 
 /** Remembered per tab, role and kind of roster; school-roster cards were rewritten for trading, and differ once published. */
 const keyOf = (tab: GuideTab, role: Role, mode: Mode, published: boolean) =>
-  mode === 'school' ? `wayneday:guide:school3${published && tab === 'roster' ? '-published' : ''}:${role}:${tab}` : `wayneday:guide:${mode}:${role}:${tab}`
+  mode === 'school' ? `wayneday:guide:school4${published && tab === 'roster' ? '-published' : ''}:${role}:${tab}` : `wayneday:guide:${mode}:${role}:${tab}`
 function seen(key: string) {
   try {
     return localStorage.getItem(key) === '1'
