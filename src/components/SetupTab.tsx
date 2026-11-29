@@ -1,3 +1,5 @@
+import { MinShiftsCard } from './MinShifts.tsx'
+import { workingStudents } from '../shared/ops.ts'
 import { useMemo, useState } from 'react'
 import { api } from '../api.ts'
 import { useUnsaved } from '../unsaved.ts'
@@ -511,6 +513,8 @@ export default function SetupTab({ code, session, me, mutate }: SessionProps) {
         <CalendarCard draft={draft} edit={edit} ro={ro} />
 
         <ExamsCard draft={draft} edit={edit} ro={ro} />
+
+        {draft.baseline && <MinShiftsCard draft={draft} edit={edit} ro={ro} students={workingStudents({ ...session, config: draft })} />}
 
         <section className="card">
           <h2 id="sec-other">📝 {t('Other conditions')}</h2>

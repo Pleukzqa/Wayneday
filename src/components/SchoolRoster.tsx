@@ -908,8 +908,8 @@ export function TradeFinder({
   const { responses, schedule } = session
   const result = useMemo(() => {
     const g = students.find((x) => x.memberId === who && x.date >= from && placeKey(x) === giveKey)
-    const [date, shiftId] = wantKey.split('|')
-    const want = wantKey ? { date, shiftId } : undefined
+    const [date, shiftId, requirementId] = wantKey.split('|')
+    const want = wantKey ? { date, shiftId, ...(requirementId ? { requirementId } : {}) } : undefined
     const opts = { from, pinned: schedule?.pinned, pending, withMember: withKey && withKey !== who ? withKey : undefined }
     if (g) {
       const found = findTradesFor(config, responses, students, who, g, want, opts)
@@ -931,7 +931,14 @@ export function TradeFinder({
   const titleName = (id: string) => (id === me.memberId ? t('You') : (config.members.find((m) => m.id === id)?.name ?? '?'))
   // Shifts to ask for: others are on them, this person isn't, from the first date that can still change.
   const mySpots = new Set(students.filter((x) => x.memberId === who).map((x) => `${x.date}|${x.shiftId}`))
-  const spots = [...new Set(students.filter((x) => x.memberId !== who && x.date >= from && (!withKey || x.memberId === withKey)).map((x) => `${x.date}|${x.shiftId}`))].filter((k) => !mySpots.has(k)).sort()
+  // Shifts at times I'm not on ("date|shift"), and at times I am on, the other places ("date|shift|place": e.g.
+  // Trauma for my NonT the same shift).
+  const theirs = students.filter((x) => x.memberId !== who && x.date >= from && (!withKey || x.memberId === withKey))
+  const mine = new Set(students.filter((x) => x.memberId === who).map((x) => placeKey(x)))
+  const spots = [
+    ...new Set(theirs.map((x) => (mySpots.has(`${x.date}|${x.shiftId}`) ? (mine.has(placeKey(x)) ? '' : `${x.date}|${x.shiftId}|${x.requirementId ?? ''}`) : `${x.date}|${x.shiftId}`)).filter(Boolean)),
+  ].sort()
+  const jobName = (shiftId: string, requirementId: string) => config.jobs.find((j) => j.id === config.shifts.find((s) => s.id === shiftId)?.requirements.find((r) => r.id === requirementId)?.jobId)?.name ?? ''
   const live = (session.trades ?? []).filter((x) => x.status === 'suggested' || x.status === 'agreed')
   const proposed = (moves: Trade['moves']) => live.find((x) => sameMoves(x.moves, moves))
   const badge = { good: '✅', ok: '🙂', against: '⚠️' }
@@ -995,7 +1002,8 @@ export function TradeFinder({
             onChange={(e) => {
               setWithKey(e.target.value)
               // A shift they don't hold can't be asked of them.
-              if (e.target.value && wantKey && !students.some((x) => x.memberId === e.target.value && `${x.date}|${x.shiftId}` === wantKey)) setWantKey('')
+              const [d, sh, req] = wantKey.split('|')
+              if (e.target.value && wantKey && !students.some((x) => x.memberId === e.target.value && x.date === d && x.shiftId === sh && (!req || x.requirementId === req))) setWantKey('')
             }}
           >
             <option value="">{t('Anyone — suggest')}</option>
@@ -1026,10 +1034,11 @@ export function TradeFinder({
           <select value={wantKey} disabled={!who} onChange={(e) => setWantKey(e.target.value)}>
             <option value="">{give ? t('Any — suggest') : t('Pick a shift you want')}</option>
             {spots.map((k) => {
-              const [date, shiftId] = k.split('|')
+              const [date, shiftId, requirementId] = k.split('|')
               return (
                 <option key={k} value={k}>
                   {shortDate(date)} {shiftName(shiftId)}
+                  {requirementId !== undefined && ` ${jobName(shiftId, requirementId)} (${t('same shift, other place')})`}
                 </option>
               )
             })}
@@ -1038,7 +1047,7 @@ export function TradeFinder({
       </div>
       {who && !mineNow.length && <p className="small muted">{t('No shifts left that can still be traded.')}</p>}
       {who && withKey && !give && !wantKey && <p className="small muted">{t('Pick your shift to give, one of {name}’s shifts to take, or both.', { name: titleName(withKey) })}</p>}
-      {who && (give || wantKey) && !(give && wantKey) && (() => {
+      {who && (give || wantKey) && !(give && wantKey) && wantKey.split('|').length < 3 && (() => {
         // Nobody suits? Announce it on the trade board for everyone to see.
         const kind = give ? 'out' : 'in'
         const [date, shiftId] = give ? [give.date, give.shiftId] : wantKey.split('|')

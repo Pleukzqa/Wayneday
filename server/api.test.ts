@@ -334,7 +334,9 @@ for (const [kind, makeStore] of stores) {
       const members = [{ id: 'm', name: 'Mali Dee', type: 'student' }, { id: 'n', name: 'Nok Sai', type: 'student' }]
       const at = (date: string, memberId: string) => ({ date, shiftId: 'd', requirementId: 'er', memberId })
       const baseline = { students: [at('2026-12-07', 'm'), at('2026-12-14', 'n')], source: 'school.xlsx', importedAt: 5 }
-      await call('PUT', `/sessions/${code}/config`, { account: alice, body: { startDate: '2026-12-07', endDate: '2026-12-20', jobs: [{ id: 'er', name: 'ER' }], shifts, members, baseline } })
+      const minShifts = [{ jobId: 'er', min: 1 }, { jobId: 'nope', min: 1 }, { min: 2 }, { shiftId: 'd', jobId: 'er', min: 99 }]
+      const saved = (await call('PUT', `/sessions/${code}/config`, { account: alice, body: { startDate: '2026-12-07', endDate: '2026-12-20', jobs: [{ id: 'er', name: 'ER' }], shifts, members, baseline, minShifts } })).body
+      assert.deepEqual(saved.session.config.minShifts, [{ jobId: 'er', min: 1 }, { jobId: 'er', shiftId: 'd', min: 50 }], 'unknown places and empty kinds dropped, capped')
       const m = (await call('POST', `/sessions/${code}/claim`, { body: { memberId: 'm', pin: '1234' } })).body.memberToken as string
       await call('PUT', `/sessions/${code}/responses/m`, { body: { note: 'secret note' }, bearer: m })
       for (const tab of ['roster', 'people', 'trades', 'board']) {

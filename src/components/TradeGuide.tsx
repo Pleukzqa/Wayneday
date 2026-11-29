@@ -7,7 +7,7 @@ import type { SessionProps } from './props.ts'
 type Tab = 'setup' | 'availability' | 'roster'
 type Page = { icon: string; title: string; intro?: string; lines: [string, string][]; go?: { tab: Tab; label: string } }
 
-const KEY = 'wayneday:trade-guide:v4'
+const KEY = 'wayneday:trade-guide:v5'
 
 function pages(host: boolean): Page[] {
   const student: Page[] = [
@@ -78,6 +78,7 @@ function pages(host: boolean): Page[] {
         ['🔺', t('No straight swap? It finds a three-way trade')],
         ['🤝', t('Want to trade with someone in particular? Pick them under “Trade with”: you see every shift of theirs you could swap for (they decide)')],
         ['💡', t('If the shift you picked can’t work, Wayneday shows which of yours can')],
+        ['🔄', t('Swap places on the same shift, e.g. Trauma for NonT the same day: pick it under “Instead” (same shift, other place)')],
         ['⏳', t('A shift you approved in a trade waiting for others is locked for you; if they’re asked for theirs, they choose 🔁')],
         ['📨', t('Propose in Wayneday, or 📋 copy it to arrange in LINE')],
         ['📣', t('No one suits? Announce it on the trade board')],
@@ -121,6 +122,7 @@ function pages(host: boolean): Page[] {
         ['📣', t('Trade board: announce for someone, or take a post down')],
         ['📊', t('Google Sheet: the roster, each person, the trades and the trade board, kept up to date by itself')],
         ['📋', t('Copy the changes for the coordinator, or 📊 Excel in the school’s layout')],
+        ['🎯', t('Setup → Minimum shifts of a kind (e.g. at least 1 ER-Trauma each): no trade can go below it')],
         ['🔑', t('Access keys (Setup → Hosts) let a tool like Claude help as a co-host')],
       ],
       go: { tab: 'setup', label: t('Open Setup') },

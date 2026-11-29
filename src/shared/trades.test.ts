@@ -592,3 +592,42 @@ test('asking someone by name: their shift in a trade they approved can still be 
   assert.equal(locked.fits[1].fit, 'against')
   assert.match(locked.fits[1].reasons.join(), /🔒/)
 })
+
+test('minimum shifts of a kind: no trade takes anyone below it, Make the roster brings them back up; same-shift place swaps', async () => {
+  const { proposeTrade } = await import('./ops.ts')
+  const { belowMinimum, takenBelow } = await import('./minimum.ts')
+  const { findTradesFor } = await import('./adjust.ts')
+  const s = school()
+  s.config.anyKind = true
+  s.schedule = null
+  s.config.minShifts = [{ jobId: 'er-trauma', min: 1 }]
+  const base = s.config.baseline!.students
+  const at = (id: string, date: string, shiftId: string) => base.find((x) => x.memberId === id && x.date === date && x.shiftId === shiftId)!
+  assert.deepEqual(belowMinimum(s.config, base), [])
+  // tx101's only Trauma shift for tx103's NonT: refused, and the finder says why.
+  const a = at('tx101', '2026-12-07', '0800-1600')
+  const b = at('tx103', '2026-12-10', '1600-0000')
+  const moves = [
+    { memberId: a.memberId, from: a, to: { ...b, memberId: a.memberId } },
+    { memberId: b.memberId, from: b, to: { ...a, memberId: b.memberId } },
+  ]
+  assert.throws(() => proposeTrade(s, as('tx101'), moves), /0 ER-Trauma shift\(s\) \(at least 1\)/)
+  const found = findTradesFor(s.config, {}, base, 'tx101', a, { date: b.date, shiftId: b.shiftId })
+  assert.match(found.asked?.find((x) => x.memberId === 'tx103')?.why ?? '', /at least 1/)
+  assert.equal(takenBelow(s.config, base, base.map((x) => (x === a ? { ...x, memberId: 'tx103' } : x === b ? { ...x, memberId: 'tx101' } : x))).length, 1)
+  // Someone already below it: Make the roster recommends a trade that brings them back up.
+  const short = base.map((x) => (x === a ? { ...x, memberId: 'tx106' } : x))
+  const shortCfg = { ...s.config, baseline: { ...s.config.baseline!, students: short } }
+  assert.equal(belowMinimum(shortCfg, short).length, 1)
+  const opts = adjustRoster(shortCfg, {}, { students: short }, { likeForLike: false })
+  assert.ok(opts.length > 0)
+  assert.deepEqual(belowMinimum(shortCfg, opts[opts.length - 1].students), [], 'tx101 has a Trauma shift again')
+  // Trauma for NonT, the same day and shift: a trade like any other.
+  const same = base.map((x) => (x.memberId === 'tx105' && x.date === '2026-12-14' ? { ...x, date: '2026-12-13', shiftId: '0800-1600' } : x))
+  const nont = same.find((x) => x.memberId === 'tx103' && x.date === '2026-12-13' && x.shiftId === '0800-1600')!
+  const swap = findTradesFor(s.config, {}, same, 'tx103', nont, { date: '2026-12-13', shiftId: '0800-1600', requirementId: 'er-trauma' })
+  const idea = swap.ideas.find((x) => x.moves.length === 2 && x.moves[1].memberId === 'tx105')!
+  assert.ok(idea, 'swap places with tx105 the same shift')
+  assert.equal(idea.moves[0].to.requirementId, 'er-trauma')
+  assert.equal(idea.moves[1].to.requirementId, 'er-nont')
+})

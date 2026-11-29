@@ -314,6 +314,15 @@ function cleanConfig(raw: unknown): SessionConfig {
             .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)),
         }
       : {}),
+    ...(Array.isArray(c.minShifts) && c.minShifts.length
+      ? {
+          minShifts: arr(c.minShifts, 10)
+            .map((x) => (x ?? {}) as Record<string, unknown>)
+            .map((x) => ({ jobId: str(x.jobId, 40), shiftId: str(x.shiftId, 40), min: int(x.min, 1, 50, 1) }))
+            .filter((x) => (!x.jobId || jobIds.has(x.jobId)) && (!x.shiftId || shifts.some((s) => s.id === x.shiftId)) && (x.jobId || x.shiftId))
+            .map((x) => ({ ...(x.jobId ? { jobId: x.jobId } : {}), ...(x.shiftId ? { shiftId: x.shiftId } : {}), min: x.min })),
+        }
+      : {}),
     ...(Number(c.examRest) > 0 ? { examRest: int(c.examRest, 0, 48, 0) } : {}),
     ...(c.examBlocks === true ? { examBlocks: true } : {}),
     ...(c.baseline && typeof c.baseline === 'object'

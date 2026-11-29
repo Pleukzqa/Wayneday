@@ -237,6 +237,11 @@ export interface SessionConfig {
   datePoints?: Record<string, number>
   /** Exams the students sit: no shift may overlap one, and shifts just before or after one count extra points. */
   exams?: Exam[]
+  /**
+   * The least each student must keep of a kind of shift (a place, a shift time, or both), e.g. at least 1 ER-Trauma.
+   * With a premade roster no trade may take someone below it (someone already below may only gain).
+   */
+  minShifts?: MinShifts[]
   /** Hours free before an exam starts: no shift may end closer to it than this. Missing = 0. */
   examRest?: number
   /** Keep shifts that overlap an exam empty. Missing = students sit the exam and come to the shift after it. */
@@ -619,6 +624,13 @@ export interface TradePost {
   createdAt: number
   /** Taken down by them or a host. */
   closedAt?: number
+}
+
+/** At least `min` shifts per student of this kind: at a place (`jobId`), at a shift time (`shiftId`), or both. */
+export interface MinShifts {
+  jobId?: string
+  shiftId?: string
+  min: number
 }
 
 /** What the API returns to every participant (no secrets). */

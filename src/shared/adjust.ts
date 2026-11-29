@@ -173,6 +173,8 @@ export interface WishParts {
   doctors: number
   /** Shifts on days of the week they'd rather not work. */
   weekdays: number
+  /** Below a host's minimum of a kind of shift (config.minShifts): UNAVAILABLE_COST per shift short, a rule. */
+  short: number
 }
 
 /**
@@ -253,6 +255,15 @@ export function tradeModel(
   const locked = resp.map((r) => new Set(r.locks.map((l) => `${l.date}|${l.shiftId}`)))
   const avoidDays = studs.map((m) => new Set(responses[m.id]?.avoidDays ?? []))
   const answered = studs.map((m) => Boolean(responses[m.id]))
+  // The hosts' minimums of a kind of shift (e.g. at least 1 ER-Trauma): which cells count for each.
+  const minRules = (config.minShifts ?? []).filter((r) => r.min > 0)
+  const countsIn = minRules.map((r) => cells.map((c) => (!r.jobId || c.jobId === r.jobId) && (!r.shiftId || c.shiftId === r.shiftId)))
+  /** A rule person p would go below (or further below) giving `give` for `to`, else -1. */
+  const breaksMin = (list: number[], to: number, give: number) =>
+    minRules.findIndex((r, k) => {
+      if (!countsIn[k][give] || countsIn[k][to]) return false
+      return list.filter((ci) => countsIn[k][ci]).length - 1 < r.min
+    })
 
   /** The cells each person holds, for an owner per cell. */
   const mine = (own: number[]) => {
@@ -292,6 +303,10 @@ export function tradeModel(
       else if (wants[p].has(`${c.date}|${c.shiftId}`)) wanted++
       else if (!offer[p].has(c.date)) keep += KEEP_COST
     }
+    let short = 0
+    minRules.forEach((r, k) => {
+      short += Math.max(0, r.min - list.filter((ci) => countsIn[k][ci]).length) * UNAVAILABLE_COST
+    })
     const ds = list.map((ci) => cells[ci].day).sort((a, b) => a - b)
     let spacing = 0
     // Shifts on the same or the next day: hard going, unless they asked for grouped shifts.
@@ -304,13 +319,14 @@ export function tradeModel(
       if (resp[p].preference === 'dense') pattern = ds.filter((_, i) => gaps[i - 1] !== resp[p].minInterval && gaps[i] !== resp[p].minInterval).length * PATTERN_COST
       else pattern = gaps.filter((g) => g > (2 * period) / ds.length).length * PATTERN_COST
     }
-    return { hard, days, wanted, exams, keep, spacing, pattern, doctors, weekdays }
+    return { hard, days, wanted, exams, keep, spacing, pattern, doctors, weekdays, short }
   }
   /** What a person's wishes cost, weighed by their own order (✕ is a rule: it counts in full whatever their order). */
   const weigh = (p: number, x: WishParts, withKeep = true) => {
     const w = own[p]
     return (
       x.hard +
+      x.short +
       w.days * (x.days - x.hard - WANT_GAIN * x.wanted + WEEKDAY_COST * x.weekdays) +
       w.exams * x.exams +
       (withKeep ? x.keep : 0) +
@@ -330,6 +346,7 @@ export function tradeModel(
     const g = cells[give]
     if (locked[p].has(`${g.date}|${g.shiftId}`) && !(g.date === c.date && g.shiftId === c.shiftId)) return false
     if (settings.likeForLike && g.kind !== c.kind) return false
+    if (breaksMin(list, to, give) >= 0) return false
     const gap = resp[p].minInterval
     for (const ci of list) {
       if (ci === give) continue
@@ -357,6 +374,12 @@ export function tradeModel(
     const g = cells[give]
     if (strict && locked[p].has(`${g.date}|${g.shiftId}`) && !(g.date === c.date && g.shiftId === c.shiftId)) return t('{name} wants to keep {shift} 🔒', { name, shift: shiftLabel(give) })
     if (settings.likeForLike && g.kind !== c.kind) return t('Different kinds of shift: the host allows only like-for-like trades (same place, daytime or out of hours)')
+    const k = breaksMin(list, to, give)
+    if (k >= 0) {
+      const r = minRules[k]
+      const kind = [r.jobId ? config.jobs.find((j) => j.id === r.jobId)?.name : '', r.shiftId ? config.shifts.find((s) => s.id === r.shiftId)?.name : ''].filter(Boolean).join(' ')
+      return t('{name} must keep at least {min} {kind} shift(s)', { name, min: r.min, kind })
+    }
     const gap = resp[p].minInterval
     for (const ci of list) {
       if (ci === give) continue
@@ -607,7 +630,7 @@ export function findTradesFor(
   students: StudentAssignment[],
   memberId: string,
   give: StudentAssignment,
-  want?: { date: string; shiftId: string },
+  want?: { date: string; shiftId: string; requirementId?: string },
   opts: { from?: string; pinned?: string[]; pending?: string[]; most?: number; model?: ReturnType<typeof tradeModel>; withMember?: string } = {},
 ): TradeSearch {
   const model = opts.model ?? tradeModel(config, responses, students, { likeForLike: !config.anyKind, from: opts.from, pinned: opts.pinned, pending: opts.pending })
@@ -622,7 +645,7 @@ export function findTradesFor(
   const mark = (lv: number) => (lv < 0 ? '✕' : '!'.repeat(lv))
 
   /** How a person sees giving `gave` and taking `took`. */
-  const fitOf = (p: number, gave: number, took: number): { fit: TradeFit; cost: number } => {
+  const fitOf = (p: number, gave: number, took: number, asker = false): { fit: TradeFit; cost: number } => {
     const before = parts(p, held[p])
     const list = [...held[p].filter((ci) => ci !== gave), took]
     const after = parts(p, list)
@@ -632,10 +655,11 @@ export function findTradesFor(
     const notes: string[] = []
     const lvGive = levelOf(p, gave)
     if (lvGive) good.push(t('frees a {mark} shift', { mark: mark(lvGive) }))
+    if (after.short < before.short) good.push(t('brings them up to a minimum the hosts set'))
     const lvTake = levelOf(p, took)
     if (lvTake > 0) bad.push(t('marked {shift} {mark}', { shift: shortDate(cells[took].date), mark: mark(lvTake) }))
     // Asked for by name: things they said that a trade can still go against (they decide).
-    if (model.locked[p].has(`${cells[gave].date}|${cells[gave].shiftId}`)) bad.push(t('they want to keep it 🔒'))
+    if (!asker && model.locked[p].has(`${cells[gave].date}|${cells[gave].shiftId}`)) bad.push(t('they want to keep it 🔒'))
     if (held[p].some((ci) => ci !== gave && Math.abs(cells[ci].day - cells[took].day) < resp[p].minInterval)) bad.push(t('closer to another of their shifts than they asked'))
     if (wants[p].has(`${cells[took].date}|${cells[took].shiftId}`)) good.push(t('a shift they wanted'))
     const shape = model.own[p].spacing * (after.spacing - before.spacing) + model.own[p].pattern * (after.pattern - before.pattern)
@@ -656,14 +680,16 @@ export function findTradesFor(
   const ideaOf = (cycle: number[]): TradeIdea => {
     const owners = cycle.map((ci) => owner[ci])
     const moves = cycle.map((ci, k) => ({ memberId: studs[owners[k]].id, from: asAssignment(ci, owners[k]), to: asAssignment(cycle[(k + 1) % cycle.length], owners[k]) }))
-    const each = cycle.map((ci, k) => fitOf(owners[k], ci, cycle[(k + 1) % cycle.length]))
+    const each = cycle.map((ci, k) => fitOf(owners[k], ci, cycle[(k + 1) % cycle.length], k === 0))
     const against = each.filter((x, k) => k > 0 && x.fit.fit === 'against').length
     // Others' wishes count a little more than the asker's own; going against someone counts most; three-way costs more.
     const score = each.reduce((n, x, k) => n + (k ? 1.2 : 1) * x.cost, 0) + against * 20 + (cycle.length - 2) * 3
     return { moves, fits: each.map((x) => x.fit), score, match: model.matchOf(cycle) }
   }
   const suits = (x: TradeIdea) => x.fits.slice(1).every((f) => f.fit !== 'against')
-  const sameSpot = (x: number, y: number) => cells[x].date === cells[y].date && cells[x].shiftId === cells[y].shiftId
+  // The very same place (date, shift and place): swapping it does nothing. The same time at another place (e.g.
+  // Trauma for NonT, same day and shift) is a trade like any other.
+  const sameSpot = (x: number, y: number) => cells[x].date === cells[y].date && cells[x].shiftId === cells[y].shiftId && cells[x].requirementId === cells[y].requirementId
   // Shifts others hold that could change hands (only the chosen person's, when someone is picked).
   const withP = opts.withMember ? model.pIndex.get(opts.withMember) : undefined
   const others = cells.map((_, i) => i).filter((i) => cells[i].tradable && owner[i] >= 0 && owner[i] !== me && !sameSpot(i, a) && (withP === undefined || owner[i] === withP))
@@ -700,7 +726,7 @@ export function findTradesFor(
   }
 
   if (want) {
-    const targets = others.filter((i) => cells[i].date === want.date && cells[i].shiftId === want.shiftId)
+    const targets = others.filter((i) => cells[i].date === want.date && cells[i].shiftId === want.shiftId && (!want.requirementId || cells[i].requirementId === want.requirementId))
     const asked = targets.map((b): NonNullable<TradeSearch['asked']>[number] => {
       const q = owner[b]
       const why = whyNot(me, b, a, held[me]) ?? whyNot(q, a, b, held[q]) ?? undefined
@@ -740,10 +766,13 @@ export function findTradesForWant(
   responses: Record<string, MemberResponse>,
   students: StudentAssignment[],
   memberId: string,
-  want: { date: string; shiftId: string },
+  want: { date: string; shiftId: string; requirementId?: string },
   opts: { from?: string; pinned?: string[]; pending?: string[]; most?: number; withMember?: string } = {},
 ): TradeSearch {
-  const mine = students.filter((x) => x.memberId === memberId && x.date >= (opts.from ?? '') && !(x.date === want.date && x.shiftId === want.shiftId))
+  // Not the shift wanted itself; at the same time but another place (Trauma for NonT the same shift), yes.
+  const mine = students.filter(
+    (x) => x.memberId === memberId && x.date >= (opts.from ?? '') && !(x.date === want.date && x.shiftId === want.shiftId && (!want.requirementId || x.requirementId === want.requirementId)),
+  )
   // One model for every shift tried (it doesn't change between them).
   const model = tradeModel(config, responses, students, { likeForLike: !config.anyKind, from: opts.from, pinned: opts.pinned, pending: opts.pending })
   const ideas: TradeIdea[] = []

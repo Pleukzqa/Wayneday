@@ -1,5 +1,6 @@
 // Session changes shared by the API server and the in-browser demo, so both enforce the same rules.
 import { followShifts } from './students.ts'
+import { shortText, takenBelow } from './minimum.ts'
 import { DEFAULT_RESPONSE, FEEDBACK_QUESTIONS, lockKey, missingReasons, STUDENT_SLOT, type AnswerChange, type Concern, type Draft, type Feedback, type HostNote, type JoinRequest, type MemberResponse, type MemberType, type PublicSession, type Roster, type StudentAssignment, type SwapRequest, type TradePost, type TradeProposal, markOn, setMark } from './types.ts'
 
 export interface Actor {
@@ -500,6 +501,16 @@ function fitsNowOrPlanned(s: PublicSession, moves: TradeProposal['moves']) {
   return Boolean(tradeFits(roster(workingStudents(s)), moves) || tradeFits(roster(plannedStudents(s)), moves))
 }
 
+/** The first person a trade takes below a host's minimum of a kind of shift (on the roster as it stands), in words. */
+function breaksMinimum(s: PublicSession, moves: TradeProposal['moves']): string | null {
+  if (!s.config.minShifts?.length) return null
+  const now = workingStudents(s)
+  const after = withTrade(now, moves) ?? withTrade(plannedStudents(s), moves)
+  if (!after) return null
+  const short = takenBelow(s.config, now, after)
+  return short.length ? shortText(s.config, short[0]) : null
+}
+
 const copyMoves = (moves: TradeProposal['moves']) => moves.map((m) => ({ memberId: m.memberId, from: { ...m.from }, to: { ...m.to } }))
 const validMoves = (moves: TradeProposal['moves'], most: number) =>
   moves.length >= 2 && moves.length <= most && new Set(moves.map((m) => m.memberId)).size === moves.length
@@ -517,6 +528,7 @@ export function suggestTrades(s: PublicSession, actor: Actor, trades: TradePropo
   for (const moves of trades.slice(0, 100)) {
     if (!validMoves(moves, 12)) throw new OpError(400, 'A trade is between 2–12 different people')
     if (!fitsNowOrPlanned(s, moves)) throw new OpError(409, 'A suggested trade no longer fits the roster; suggest again')
+    if (breaksMinimum(s, moves)) continue
     if (moves.some((m) => pending.has(lockKey.student({ ...m.from, memberId: m.memberId })))) continue
     fresh.push({ id: newId(), moves: copyMoves(moves), agreed: [], status: 'suggested', createdAt: Date.now() })
   }
@@ -545,6 +557,8 @@ export function proposeTrade(s: PublicSession, actor: Actor, moves: TradeProposa
   if (!mine && !actor.isHost) throw new OpError(403, 'You can only propose trades you’re in')
   if (!validMoves(moves, 3)) throw new OpError(400, 'A trade is between 2–3 different people')
   if (!fitsNowOrPlanned(s, moves)) throw new OpError(409, 'This trade no longer fits the roster')
+  const below = breaksMinimum(s, moves)
+  if (below) throw new OpError(409, below)
   const live = (s.trades ?? []).filter((x) => x.status === 'suggested' || x.status === 'agreed')
   const same = live.find((x) => sameMoves(x.moves, moves))
   // Someone who already approved another trade with their shift can't propose a second one with it (that would
@@ -669,6 +683,8 @@ export type TradeAction = 'agree' | 'unagree' | 'decline' | 'approve' | 'undo' |
  * when it fits there; trades that no longer fit go stale. False when the roster changed so it can't be made.
  */
 function makeTrade(s: PublicSession, tr: TradeProposal): boolean {
+  const below = breaksMinimum(s, tr.moves)
+  if (below) throw new OpError(409, below)
   if (!withTrade(workingStudents(s), tr.moves)) {
     tr.status = 'stale'
     tr.resolvedAt = Date.now()
