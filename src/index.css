@@ -2382,3 +2382,67 @@ body.no-scroll {
 }
 .host-check { padding-left: 1rem; } .host-check > li { margin-bottom: 0.4rem; }
 .key-text { word-break: break-all; } .access-keys { margin-top: 0.75rem; }
+.trade-guide-open {
+  display: flex;
+  justify-content: flex-end;
+  margin: -0.25rem 0 0.25rem;
+}
+dialog.trade-guide {
+  width: min(32rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 1rem 1.25rem 1.25rem;
+  background: var(--surface, var(--bg));
+  color: inherit;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+}
+dialog.trade-guide::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+dialog.trade-guide h2 {
+  margin: 0.25rem 0;
+  text-align: center;
+}
+dialog.trade-guide > p {
+  text-align: center;
+  margin: 0 0 0.5rem;
+}
+.tg-icon {
+  font-size: 2.6rem;
+  text-align: center;
+  line-height: 1.2;
+}
+.tg-lines {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0;
+  display: grid;
+  gap: 0.45rem;
+}
+.tg-lines li {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+}
+.tg-emoji {
+  font-size: 1.25rem;
+  width: 1.8rem;
+  flex: none;
+  text-align: center;
+}
+.tg-dots {
+  display: flex;
+  justify-content: center;
+  gap: 0.35rem;
+  margin: 0.75rem 0;
+}
+.tg-dots span {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--border);
+}
+.tg-dots span.on {
+  background: var(--accent);
+}

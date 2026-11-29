@@ -20,6 +20,7 @@ Node ≥ 22.18 runs the TypeScript server directly (type stripping, `.ts` import
 - `server/` — api.ts (Express routes; `cleanConfig` validates everything stored), store.ts (Postgres via DATABASE_URL, else JSON files; saves are version compare-and-swap with retry), auth.ts (Google ID token → signed account token, `X-Wayneday-Account` header), limit.ts (rate limits)
 - `src/components/` — SetupTab + SetupExtras (calendar, students card, points box, presenter diagram `PresenterFlow`, hospital roster, hosts), AvailabilityTab, RosterTab, RosterTable, Swaps, CalendarExport, Hosts
 - TabGuide.tsx: the "how this tab works" card at the top of each tab, per tab × host/student × school roster/new roster; dismissed per device in localStorage. Update its text when a tab's flow changes (and the key in `keyOf` when cards people already dismissed should show again). School-roster Roster cards differ once a roster is published. The host's Next steps checklist (SessionPage) has its own school-roster steps; public/guide.html has a #school section.
+- TradeGuide.tsx: the pop-up “How to trade shifts” guide (school roster only): 5 student steps with emojis, plus 2 host pages; opens once per device and role, then from its button. Keep it in step with the trading flow.
 - `public/guide.html` (first-time guide, TH/EN), `public/privacy.html`, logo files
 
 ## Conventions
