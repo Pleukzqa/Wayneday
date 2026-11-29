@@ -2446,3 +2446,30 @@ dialog.trade-guide > p {
 .tg-dots span.on {
   background: var(--accent);
 }
+
+/* The trade board: posts people announced. */
+.post-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.25rem 0 0.75rem;
+  display: grid;
+  gap: 0.35rem;
+}
+.post-list li {
+  padding: 0.4rem 0.6rem;
+  border-radius: 8px;
+  background: var(--surface-2, rgba(127, 127, 127, 0.08));
+}
+.post-list li.out {
+  border-left: 3px solid #e0a23a;
+}
+.post-list li.in {
+  border-left: 3px solid #3a8fe0;
+}
+.trade-board select {
+  max-width: 100%;
+}
+.post-form {
+  border-top: 1px dashed var(--border, rgba(127, 127, 127, 0.3));
+  padding-top: 0.6rem;
+}

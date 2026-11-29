@@ -7,19 +7,20 @@ import type { SessionProps } from './props.ts'
 type Tab = 'setup' | 'availability' | 'roster'
 type Page = { icon: string; title: string; intro?: string; lines: [string, string][]; go?: { tab: Tab; label: string } }
 
-const KEY = 'wayneday:trade-guide:v2'
+const KEY = 'wayneday:trade-guide:v3'
 
 function pages(host: boolean): Page[] {
   const student: Page[] = [
     {
       icon: '👋',
-      title: t('Trading shifts in 4 steps'),
+      title: t('Trading shifts in 5 steps'),
       intro: t('Your shifts start as the school’s roster. They change only by trades that everyone in them approves.'),
       lines: [
         ['📝', t('Tell Wayneday which shifts you want out, in, or to keep')],
         ['⭐', t('Approve the trades Wayneday recommends, or say no thanks')],
+        ['📣', t('Announce a shift on the trade board for everyone to see')],
         ['🔎', t('Find a trade yourself for any shift')],
-        ['✅', t('Everyone approves: the trade is made at once')],
+        ['🎉', t('Everyone approves: the trade is made at once')],
       ],
     },
     {
@@ -53,27 +54,43 @@ function pages(host: boolean): Page[] {
       go: { tab: 'roster', label: t('Open Roster') },
     },
     {
+      icon: '📣',
+      title: t('Step 3 · Announce it on the trade board'),
+      intro: t('Roster tab → “Trade board”'),
+      lines: [
+        ['⬆️', t('“I want to trade out”: one of your shifts, up for grabs')],
+        ['⬇️', t('“I want this shift”: someone else’s shift you’d like')],
+        ['💬', t('Add a line if you like, e.g. “any weekend instead”')],
+        ['🔔', t('Everyone sees it on the board and at the top of Wayneday')],
+        ['🔎', t('See a post that suits you? Tap 🔎 Take it / Give them mine to find the trade')],
+        ['✅', t('It closes by itself once the shift changes hands; ✕ Take down any time')],
+      ],
+      go: { tab: 'roster', label: t('Open Roster') },
+    },
+    {
       icon: '🔎',
-      title: t('Step 3 · Find a trade yourself'),
+      title: t('Step 4 · Find a trade yourself'),
       intro: t('Roster tab → “Find a trade for a shift”'),
       lines: [
         ['👆', t('Tap one of your shifts in the roster to trade it out')],
         ['👉', t('Tap someone else’s shift to get it: Wayneday says which of yours to give and who to swap with')],
         ['✅', t('Suits them · 🙂 nothing against it · ⚠️ against their answers')],
         ['🔺', t('No straight swap? It finds a three-way trade')],
+        ['⏳', t('Shifts already in a trade waiting for approval are locked')],
         ['📨', t('Propose in Wayneday, or 📋 copy it to arrange in LINE')],
+        ['📣', t('No one suits? Announce it on the trade board')],
       ],
       go: { tab: 'roster', label: t('Open Roster') },
     },
     {
       icon: '✅',
-      title: t('Step 4 · The trade happens'),
+      title: t('Step 5 · The trade happens'),
       lines: [
         ['👍', t('Everyone in the trade approves it')],
         ['🎉', t('It’s made at once: the roster, your shifts and the Google Sheet change (↺ marks what changed)')],
         ['👑', t('Hosts are told, and can undo a trade if it can’t stand')],
-        ['⏳', t('Shifts in a trade waiting for approval are locked, so no other trade can contradict it')],
         ['🚫', t('A trade that no longer fits (one of its shifts moved) closes by itself')],
+        ['🔔', t('You’re told when a trade of yours goes through')],
         ['📅', t('When you’re done, add your shifts to your calendar')],
       ],
     },
@@ -99,7 +116,8 @@ function pages(host: boolean): Page[] {
       lines: [
         ['📢', t('Publish: everyone sees the roster as a table (no review period needed)')],
         ['🔎', t('“Find a trade for a shift” works for anyone’s shift: pick “Whose shift”')],
-        ['📊', t('Google Sheet: the roster, each person and the trades, kept up to date by itself')],
+        ['📣', t('Trade board: announce for someone, or take a post down')],
+        ['📊', t('Google Sheet: the roster, each person, the trades and the trade board, kept up to date by itself')],
         ['📋', t('Copy the changes for the coordinator, or 📊 Excel in the school’s layout')],
         ['🔑', t('Access keys (Setup → Hosts) let a tool like Claude help as a co-host')],
       ],

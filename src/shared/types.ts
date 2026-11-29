@@ -602,6 +602,25 @@ export interface Feedback {
   at: number
 }
 
+/**
+ * A shift someone announced on the trade board, for everyone to see: one they want to trade out ('out', a shift they
+ * hold) or one they'd like ('in', a shift someone else holds). It's done by itself once the shift has changed hands.
+ */
+export interface TradePost {
+  id: string
+  memberId: string
+  kind: 'out' | 'in'
+  date: string
+  shiftId: string
+  /** The place, for a shift they hold. */
+  requirementId?: string
+  /** A short public line ("any weekend instead"). */
+  text?: string
+  createdAt: number
+  /** Taken down by them or a host. */
+  closedAt?: number
+}
+
 /** What the API returns to every participant (no secrets). */
 export interface PublicSession {
   code: string
@@ -616,6 +635,8 @@ export interface PublicSession {
   swaps: SwapRequest[]
   /** Trades Wayneday suggested from everyone's answers (premade roster). */
   trades?: TradeProposal[]
+  /** The trade board (premade roster): shifts people announced they want to trade out or in. */
+  posts?: TradePost[]
   joinRequests: JoinRequest[]
   changes: AnswerChange[]
   /** Host notes this viewer may see: all of them for hosts, their own for a member. */
@@ -670,6 +691,7 @@ export function normalizeSession(s: PublicSession): PublicSession {
     schedule: s.schedule ? { ...s.schedule, students: s.schedule.students ?? [], presenters: s.schedule.presenters ?? [] } : null,
     swaps: s.swaps ?? [],
     trades: s.trades ?? [],
+    posts: s.posts ?? [],
     joinRequests: s.joinRequests ?? [],
     changes: s.changes ?? [],
     notes: s.notes ?? [],

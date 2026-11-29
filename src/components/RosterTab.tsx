@@ -4,7 +4,7 @@ import { useUnsaved } from '../unsaved.ts'
 import { googleClientId, preloadGoogle } from '../google.ts'
 import { t } from '../shared/i18n.ts'
 import { exportCsv, exportPng, exportToDrive, exportXlsx, personTable } from '../export.ts'
-import { SchoolChanges, SchoolOptions, SendPreviewTrades, StudentNotes, TradeFinder, TradesCard } from './SchoolRoster.tsx'
+import { SchoolChanges, SchoolOptions, SendPreviewTrades, StudentNotes, TradeBoard, TradeFinder, TradesCard } from './SchoolRoster.tsx'
 import { rosterDiff } from '../shared/adjust.ts'
 import { findArrangements, rearrangeStudents, repairInBackground, type RepairResult } from '../runSolver.ts'
 import { buildAiPrompt, importAiResult } from '../shared/ai.ts'
@@ -752,6 +752,16 @@ export default function RosterTab({ code, session, me, mutate }: SessionProps) {
         </div>
       )}
       {config.baseline && <TradesCard {...{ code, session, me, mutate }} />}
+      {config.baseline && (
+        <TradeBoard
+          {...{ code, session, me, mutate }}
+          openFinder={({ give, want }) => {
+            setFinderGive(give ?? '')
+            setFinderWant(want ?? '')
+            setTimeout(() => document.getElementById('trade-finder')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+          }}
+        />
+      )}
       {config.baseline && <TradeFinder {...{ code, session, me, mutate }} giveKey={finderGive} setGiveKey={setFinderGive} wantKey={finderWant} setWantKey={setFinderWant} />}
       {config.baseline && <SchoolChanges config={config} students={shown?.students ?? workingStudents(session)} meId={me.memberId} />}
       {me.isHost && <StudentNotes config={config} responses={responses} />}

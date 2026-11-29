@@ -9,7 +9,7 @@ import { personalOrder } from '../shared/priorities.ts'
 import { findTradesFor, findTradesForWant, matchLabel, tradeMatch, needsSchool, rosterDiff, tradeLines, tradesBetween, type AdjustOption, type Trade, type TradeFit } from '../shared/adjust.ts'
 import { importAiResult } from '../shared/ai.ts'
 import { api } from '../api.ts'
-import { pendingKeys, plannedStudents, sameMoves, workingStudents, type TradeAction } from '../shared/ops.ts'
+import { pendingKeys, plannedStudents, postDone, sameMoves, workingStudents, type TradeAction } from '../shared/ops.ts'
 import type { SessionProps } from './props.ts'
 import { adjustInBackground } from '../runSolver.ts'
 import { exportSchoolXlsx } from '../export.ts'
@@ -599,6 +599,167 @@ export function SendPreviewTrades({ code, session, mutate, students }: Pick<Sess
   )
 }
 
+/**
+ * The trade board: anyone announces a shift they want to trade out or one they'd like, everyone sees it, and one tap
+ * opens the trade finder on it (to take a shift on offer, or to give the shift someone wants). Posts close by
+ * themselves once the shift changes hands.
+ */
+export function TradeBoard({
+  code,
+  session,
+  me,
+  mutate,
+  openFinder,
+}: Pick<SessionProps, 'code' | 'session' | 'me' | 'mutate'> & { openFinder: (k: { give?: string; want?: string }) => void }) {
+  const { config } = session
+  const studs = config.members.filter((m) => m.type === 'student')
+  const iAmStudent = Boolean(me.memberId && studs.some((m) => m.id === me.memberId))
+  const [who, setWho] = useState(iAmStudent ? me.memberId! : '')
+  const [kind, setKind] = useState<'out' | 'in'>('out')
+  const [spot, setSpot] = useState('')
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const now = useMemo(() => workingStudents(session), [session])
+  if (!config.baseline || (!iAmStudent && !me.isHost)) return null
+  const from = changeableFrom()
+  const name = (id: string) => (id === me.memberId ? t('You') : (config.members.find((m) => m.id === id)?.name ?? '?'))
+  const shiftName = (id: string) => config.shifts.find((s) => s.id === id)?.name ?? ''
+  const posts = session.posts ?? []
+  const state = (p: (typeof posts)[number]) => (p.closedAt ? 'closed' : postDone(session, p, now) ? 'done' : 'open')
+  const open = posts.filter((p) => state(p) === 'open' && p.date >= from).sort((a, b) => b.createdAt - a.createdAt)
+  const past = posts.filter((p) => !open.includes(p)).sort((a, b) => (b.closedAt ?? b.createdAt) - (a.closedAt ?? a.createdAt)).slice(0, 20)
+  const mine = now.filter((x) => x.memberId === who && x.date >= from).sort((a, b) => (a.date + a.shiftId).localeCompare(b.date + b.shiftId))
+  const held = new Set(now.filter((x) => x.memberId === who).map((x) => `${x.date}|${x.shiftId}`))
+  const others = [...new Set(now.filter((x) => x.memberId !== who && x.date >= from).map((x) => `${x.date}|${x.shiftId}`))].filter((k) => !held.has(k)).sort()
+  const act = async (body: Parameters<typeof api.post>[1]) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await mutate(() => api.post(code, body))
+      return true
+    } catch (e) {
+      setError((e as Error).message)
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+  const announce = async () => {
+    const [date, shiftId] = spot.split('|')
+    if (await act({ action: 'add', memberId: who, kind, date, shiftId, text })) {
+      setSpot('')
+      setText('')
+    }
+  }
+  const myHeld = (date: string, shiftId: string) => (me.memberId ? now.find((x) => x.memberId === me.memberId && x.date === date && x.shiftId === shiftId) : undefined)
+  const line = (p: (typeof posts)[number]) => `${shortDate(p.date)} ${shiftName(p.shiftId)}`
+  const row = (p: (typeof posts)[number], live: boolean) => {
+    const own = p.memberId === me.memberId
+    const mineThere = myHeld(p.date, p.shiftId)
+    return (
+      <li key={p.id} className={`post ${p.kind}`}>
+        <span>
+          {p.kind === 'out' ? '⬆️' : '⬇️'} <strong>{name(p.memberId)}</strong>{' '}
+          {own
+            ? p.kind === 'out'
+              ? t('want to trade out {shift}', { shift: line(p) })
+              : t('want {shift}', { shift: line(p) })
+            : p.kind === 'out'
+              ? t('wants to trade out {shift}', { shift: line(p) })
+              : t('wants {shift}', { shift: line(p) })}
+          {p.text && <span className="muted"> — “{p.text}”</span>}
+          {!live && <span className="muted"> · {state(p) === 'done' ? `✅ ${t('traded')}` : t('taken down')}</span>}
+        </span>{' '}
+        {live && iAmStudent && !own && p.kind === 'out' && !mineThere && (
+          <button type="button" className="link" onClick={() => openFinder({ want: `${p.date}|${p.shiftId}` })}>
+            🔎 {t('Take it')}
+          </button>
+        )}
+        {live && iAmStudent && !own && p.kind === 'in' && mineThere && (
+          <button type="button" className="link" onClick={() => openFinder({ give: placeKey(mineThere) })}>
+            🔎 {t('Give them mine')}
+          </button>
+        )}
+        {live && (own || me.isHost) && (
+          <button type="button" className="link muted" disabled={busy} onClick={() => void act({ action: 'close', id: p.id })}>
+            ✕ {t('Take down')}
+          </button>
+        )}
+      </li>
+    )
+  }
+  const outs = open.filter((p) => p.kind === 'out')
+  const ins = open.filter((p) => p.kind === 'in')
+  return (
+    <section className="card trade-board" id="board">
+      <h2>📣 {t('Trade board')}</h2>
+      <p className="muted small">{t('Announce a shift you want to trade out, or one you’d like: everyone sees it here. Tap 🔎 on someone’s post to find the trade. A post closes by itself once the shift changes hands.')}</p>
+      <h3 className="small">⬆️ {t('Up for trade ({n})', { n: outs.length })}</h3>
+      {outs.length ? <ul className="post-list small">{outs.map((p) => row(p, true))}</ul> : <p className="muted small">{t('Nothing yet.')}</p>}
+      <h3 className="small">⬇️ {t('Wanted ({n})', { n: ins.length })}</h3>
+      {ins.length ? <ul className="post-list small">{ins.map((p) => row(p, true))}</ul> : <p className="muted small">{t('Nothing yet.')}</p>}
+      <div className="stack-tight post-form">
+        <strong className="small">📣 {t('Announce a shift')}</strong>
+        <div className="row wrap">
+          {me.isHost && (
+            <label className="inline small">
+              {t('For')}{' '}
+              <select value={who} onChange={(e) => { setWho(e.target.value); setSpot('') }}>
+                <option value="">—</option>
+                {studs.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <div className="segmented" role="group">
+            <button type="button" className={kind === 'out' ? 'on' : ''} aria-pressed={kind === 'out'} onClick={() => { setKind('out'); setSpot('') }}>
+              ⬆️ {t('I want to trade out')}
+            </button>
+            <button type="button" className={kind === 'in' ? 'on' : ''} aria-pressed={kind === 'in'} onClick={() => { setKind('in'); setSpot('') }}>
+              ⬇️ {t('I want this shift')}
+            </button>
+          </div>
+          <select value={spot} disabled={!who} onChange={(e) => setSpot(e.target.value)} aria-label={t('Shift')}>
+            <option value="">{kind === 'out' ? t('Pick one of your shifts') : t('Pick a shift you want')}</option>
+            {kind === 'out'
+              ? mine.map((x) => (
+                  <option key={placeKey(x)} value={`${x.date}|${x.shiftId}`}>
+                    {whereOf(config, x)}
+                  </option>
+                ))
+              : others.map((k) => {
+                  const [date, shiftId] = k.split('|')
+                  return (
+                    <option key={k} value={k}>
+                      {shortDate(date)} {shiftName(shiftId)}
+                    </option>
+                  )
+                })}
+          </select>
+        </div>
+        <input type="text" maxLength={140} value={text} placeholder={t('A line for everyone (optional), e.g. “any weekend instead”')} onChange={(e) => setText(e.target.value)} />
+        <div>
+          <button type="button" className="primary" disabled={!who || !spot || busy} onClick={() => void announce()}>
+            📣 {t('Announce')}
+          </button>
+        </div>
+        <p className="muted small">{t('It goes into your answers too (marked ! to trade out, or a shift to trade in), so Wayneday’s recommendations count it.')}</p>
+      </div>
+      {past.length > 0 && (
+        <details>
+          <summary className="small">{t('Closed ({n})', { n: past.length })}</summary>
+          <ul className="post-list small">{past.map((p) => row(p, false))}</ul>
+        </details>
+      )}
+      {error && <p className="error small">{error}</p>}
+    </section>
+  )
+}
+
 /** Where a shift is, in words: "Mon 7/12 16:00–24:00 ER-NonT". */
 function whereOf(config: SessionConfig, x: { date: string; shiftId: string; requirementId?: string }) {
   const shift = config.shifts.find((s) => s.id === x.shiftId)
@@ -833,6 +994,36 @@ export function TradeFinder({
         </label>
       </div>
       {who && !mineNow.length && <p className="small muted">{t('No shifts left that can still be traded.')}</p>}
+      {who && (give || wantKey) && !(give && wantKey) && (() => {
+        // Nobody suits? Announce it on the trade board for everyone to see.
+        const kind = give ? 'out' : 'in'
+        const [date, shiftId] = give ? [give.date, give.shiftId] : wantKey.split('|')
+        const posted = (session.posts ?? []).some((p) => p.memberId === who && p.kind === kind && p.date === date && p.shiftId === shiftId && !p.closedAt && !postDone(session, p))
+        return posted ? (
+          <p className="small muted">📣 {t('On the trade board')}</p>
+        ) : (
+          <div>
+            <button
+              type="button"
+              className="link small"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                setError(null)
+                try {
+                  await mutate(() => api.post(code, { action: 'add', memberId: who, kind, date, shiftId }))
+                } catch (e) {
+                  setError((e as Error).message)
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            >
+              📣 {kind === 'out' ? t('Announce on the trade board: I want to trade this out') : t('Announce on the trade board: I want this shift')}
+            </button>
+          </div>
+        )
+      })()}
       {result?.stuck && <p className="alert small">{result.stuck}</p>}
       {give &&
         live

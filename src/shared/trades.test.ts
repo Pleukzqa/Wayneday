@@ -518,3 +518,39 @@ test('shifts in a trade waiting for approval are locked: no contradicting propos
   assert.equal(pendingKeys(s).length, 0)
   assert.equal(proposeTrade(s, as(me), second.moves).status, 'suggested')
 })
+
+test('trade board: announce a shift to trade out or in; it goes into the answers, closes once the shift changes hands, shows in the sheet', async () => {
+  const { postTrade, closePost, openPosts } = await import('./ops.ts')
+  const { boardSheet, peopleSheet } = await import('./sheet.ts')
+  const s = school()
+  s.schedule = null
+  const base = s.config.baseline!.students
+  const a = base[0]
+  const on = (id: string, date: string) => base.some((x) => x.memberId === id && x.date === date)
+  const b = base.find((x) => x.memberId !== a.memberId && x.date !== a.date && !on(x.memberId, a.date) && !on(a.memberId, x.date))!
+  const out = { memberId: a.memberId, kind: 'out' as const, date: a.date, shiftId: a.shiftId, text: 'any weekend instead' }
+  assert.throws(() => postTrade(s, as(b.memberId), out), OpError, 'only your own')
+  assert.throws(() => postTrade(s, as(a.memberId), { ...out, date: b.date, shiftId: b.shiftId }), OpError, 'not your shift')
+  assert.throws(() => postTrade(s, as(b.memberId), { memberId: b.memberId, kind: 'in', date: b.date, shiftId: b.shiftId }), OpError, 'you already have it')
+  const p = postTrade(s, as(a.memberId), out)
+  assert.equal(postTrade(s, as(a.memberId), { ...out, text: 'or a Monday' }).id, p.id, 'the same shift again only updates the line')
+  assert.equal(p.text, 'or a Monday')
+  assert.equal(s.responses[a.memberId].avoid?.some((x) => x.date === a.date && x.shiftId === a.shiftId), true, 'marked ! to trade out')
+  const q = postTrade(s, as(b.memberId), { memberId: b.memberId, kind: 'in', date: a.date, shiftId: a.shiftId })
+  assert.deepEqual(s.responses[b.memberId].wants, [{ date: a.date, shiftId: a.shiftId }], 'a shift to trade in')
+  assert.deepEqual(openPosts(s).map((x) => x.id), [p.id, q.id])
+  assert.match(boardSheet(s).slice(1).map((r) => r.join('|')).join('\n'), /อยากแลกออก.*or a Monday.*เปิดอยู่/)
+  // The swap goes through: both posts are done.
+  const [tr] = suggestTrades(s, host, [swap(a, b)])
+  actOnTrade(s, as(a.memberId), tr.id, 'agree')
+  actOnTrade(s, as(b.memberId), tr.id, 'agree')
+  assert.deepEqual(openPosts(s), [])
+  assert.match(boardSheet(s)[1][6], /แลกแล้ว/)
+  // Taking one down: the author or a host.
+  const c = workingStudents(s).find((x) => x.memberId === a.memberId)!
+  const r = postTrade(s, as(a.memberId), { memberId: a.memberId, kind: 'out', date: c.date, shiftId: c.shiftId })
+  assert.match(peopleSheet(s).find((row) => row[2] === s.config.members.find((m) => m.id === a.memberId)!.name)![11], /ออก/)
+  assert.throws(() => closePost(s, as(b.memberId), r.id), OpError, 'not theirs')
+  closePost(s, host, r.id)
+  assert.deepEqual(openPosts(s), [])
+})

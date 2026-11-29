@@ -272,7 +272,7 @@ for (const [kind, makeStore] of stores) {
       assert.deepEqual(r.priorities, ['pattern', 'days', 'exams', 'spacing', 'companions', 'doctors'], 'unknown wishes dropped')
     })
 
-    test('proposing a trade: someone in it proposes, the other agrees and it’s made; a host can undo it; spread out is kept', async () => {
+    test('proposing a trade: someone in it proposes, the other agrees and it’s made; a host can undo it; the trade board; spread out is kept', async () => {
       const alice = await signIn('alice@example.com')
       const { code } = (await call('POST', '/sessions', { body: {}, account: alice })).body
       const shifts = [{ id: 'd', name: 'Day', start: '08:00', end: '16:00', days: [1], requirements: [{ id: 'er', jobId: 'er', memberType: 'any', count: 1 }] }]
@@ -296,6 +296,16 @@ for (const [kind, makeStore] of stores) {
       assert.equal((await call('POST', `/sessions/${code}/trades/${tr.id}`, { body: { action: 'undo' }, bearer: m })).status, 403, 'only hosts undo')
       const undone = (await call('POST', `/sessions/${code}/trades/${tr.id}`, { body: { action: 'undo' }, account: alice })).body
       assert.equal(undone.session.trades[0].status, 'undone')
+      // The trade board: announce, see it in the sheet, take it down.
+      const posted = await call('POST', `/sessions/${code}/posts`, { body: { action: 'add', memberId: 'm', kind: 'out', date: '2026-12-07', shiftId: 'd', text: 'any Monday' }, bearer: m })
+      assert.equal(posted.status, 200)
+      const [post] = posted.body.session.posts
+      assert.deepEqual([post.memberId, post.kind, post.text], ['m', 'out', 'any Monday'])
+      assert.equal((await call('POST', `/sessions/${code}/posts`, { body: { action: 'add', memberId: 'm', kind: 'out', date: '2026-12-07', shiftId: 'd' }, bearer: n })).status, 403, 'not their shift to announce')
+      assert.equal((await call('POST', `/sessions/${code}/posts`, { body: { action: 'close', id: post.id }, bearer: n })).status, 403)
+      assert.match(await (await fetch(`${base}/sessions/${code}/sheet.csv?tab=board`)).text(), /any Monday/)
+      const closed = (await call('POST', `/sessions/${code}/posts`, { body: { action: 'close', id: post.id }, bearer: m })).body
+      assert.ok(closed.session.posts[0].closedAt)
       await call('PUT', `/sessions/${code}/responses/m`, { body: { spread: true }, bearer: m })
       await call('PUT', `/sessions/${code}/responses/n`, { body: { spread: true, preference: 'dense' }, bearer: n })
       const rs = (await call('GET', `/sessions/${code}`)).body.session.responses
@@ -313,7 +323,7 @@ for (const [kind, makeStore] of stores) {
       await call('PUT', `/sessions/${code}/config`, { account: alice, body: { startDate: '2026-12-07', endDate: '2026-12-20', jobs: [{ id: 'er', name: 'ER' }], shifts, members, baseline } })
       const m = (await call('POST', `/sessions/${code}/claim`, { body: { memberId: 'm', pin: '1234' } })).body.memberToken as string
       await call('PUT', `/sessions/${code}/responses/m`, { body: { note: 'secret note' }, bearer: m })
-      for (const tab of ['roster', 'people', 'trades']) {
+      for (const tab of ['roster', 'people', 'trades', 'board']) {
         const res = await fetch(`${base}/sessions/${code}/sheet.csv?tab=${tab}`)
         assert.equal(res.status, 200)
         assert.match(res.headers.get('content-type') ?? '', /text\/csv/)

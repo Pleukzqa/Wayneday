@@ -55,6 +55,7 @@ function guideFor(tab: GuideTab, role: Role, mode: Mode, hospital: boolean, publ
           t('In “Trades”, see the trades made (🎉 tells you about new ones). Undo one if it shouldn’t stand, or decline an open one that doesn’t work.'),
           t('When people change their answers, press “Make the roster” again and send the new trades.'),
           t('“Find a trade for a shift” finds trades for anyone’s shift (pick “Whose shift”).'),
+          t('📣 The trade board shows shifts people want out or in; you can announce for someone or take a post down.'),
           t('Send the changes to the school: “Copy for the coordinator”, or the Excel in the school’s layout.'),
         ],
       }
@@ -116,6 +117,7 @@ function guideFor(tab: GuideTab, role: Role, mode: Mode, hospital: boolean, publ
         t('To trade a shift, tap it in the roster (or pick it in “Find a trade for a shift”). Wayneday lists who to swap with, best fit first, and why.'),
         t('Want a particular shift? Pick it under “Instead”: Wayneday says whether the people on it would mind, and finds a three-way trade if they would.'),
         t('Press “Propose in Wayneday”: the others see it under “Your trades to approve” and approve or say no thanks. Or copy it and arrange it in person.'),
+        t('📣 Nobody suits? Announce the shift on the trade board (“I want to trade out” or “I want this shift”). Others tap 🔎 on your post to find the trade.'),
         t('Once everyone approves, the trade is made at once: the roster, your shifts and the Google Sheet change. Hosts are told and can undo a trade if needed. A trade that no longer fits (one of its shifts moved) closes.'),
         t('Once your trades are done, add your shifts to your calendar.'),
       ],
@@ -127,6 +129,7 @@ function guideFor(tab: GuideTab, role: Role, mode: Mode, hospital: boolean, publ
         you: [
           t('Wayneday’s ⭐ recommended trades are only recommendations: press Approve for the ones you want, or No thanks. A trade is made as soon as everyone in it approves.'),
           t('Want to trade a shift? In “Find a trade for a shift”, pick it: Wayneday suggests who to trade with. Propose it in Wayneday or arrange it in person.'),
+          t('📣 Announce a shift on the trade board for everyone to see, or tap 🔎 on someone’s post to trade with them.'),
           t('When the host publishes the roster, it shows here as a table; trading works the same way.'),
         ],
       }
@@ -143,7 +146,7 @@ function guideFor(tab: GuideTab, role: Role, mode: Mode, hospital: boolean, publ
 
 /** Remembered per tab, role and kind of roster; school-roster cards were rewritten for trading, and differ once published. */
 const keyOf = (tab: GuideTab, role: Role, mode: Mode, published: boolean) =>
-  mode === 'school' ? `wayneday:guide:school5${published && tab === 'roster' ? '-published' : ''}:${role}:${tab}` : `wayneday:guide:${mode}:${role}:${tab}`
+  mode === 'school' ? `wayneday:guide:school6${published && tab === 'roster' ? '-published' : ''}:${role}:${tab}` : `wayneday:guide:${mode}:${role}:${tab}`
 function seen(key: string) {
   try {
     return localStorage.getItem(key) === '1'

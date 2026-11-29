@@ -16,6 +16,7 @@ import TabGuide from '../components/TabGuide.tsx'
 import { TradeGuide } from '../components/TradeGuide.tsx'
 import { googleClientId } from '../google.ts'
 import { rosterAlerts } from '../shared/students.ts'
+import { openPosts } from '../shared/ops.ts'
 
 type Tab = 'setup' | 'availability' | 'roster'
 
@@ -148,6 +149,37 @@ function Announcements({ session, me, go }: { session: SessionProps['session']; 
         setSeenAt(last)
         try {
           localStorage.setItem(seenKey, String(last))
+        } catch {
+          // this tab only
+        }
+      },
+    })
+  }
+  // New posts on the trade board from others since I last looked.
+  const boardKey = `wayneday:board-seen:${session.code}:${me.memberId ?? 'host'}`
+  const [boardAt, setBoardAt] = useState(() => {
+    try {
+      return Number(localStorage.getItem(boardKey) ?? 0)
+    } catch {
+      return 0
+    }
+  })
+  const fresh = session.config.baseline ? openPosts(session).filter((p) => p.memberId !== me.memberId && p.createdAt > boardAt) : []
+  if (fresh.length) {
+    const last = Math.max(...fresh.map((p) => p.createdAt))
+    const p = fresh.sort((a, b) => b.createdAt - a.createdAt)[0]
+    const what = `${shortDate(p.date)} ${shift(p.shiftId)}`
+    items.push({
+      key: 'board',
+      icon: '📣',
+      text: `${p.kind === 'out' ? t('{who} wants to trade out {shift}', { who: name(p.memberId), shift: what }) : t('{who} wants {shift}', { who: name(p.memberId), shift: what })}${fresh.length > 1 ? ` · ${t('+{n} more on the trade board', { n: fresh.length - 1 })}` : ''}`,
+      tab: 'roster',
+      action: t('See the board'),
+      target: 'board',
+      seen: () => {
+        setBoardAt(last)
+        try {
+          localStorage.setItem(boardKey, String(last))
         } catch {
           // this tab only
         }

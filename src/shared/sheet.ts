@@ -4,7 +4,7 @@
 import { schoolTable, tradeMatch, tradesBetween } from './adjust.ts'
 import { shiftPoints } from './calendar.ts'
 import { markOn, CANT, type PublicSession, type StudentAssignment } from './types.ts'
-import { plannedStudents, projectedStudents, workingStudents } from './ops.ts'
+import { plannedStudents, postDone, projectedStudents, workingStudents } from './ops.ts'
 import { placeKey } from './students.ts'
 
 const DAYS = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์']
@@ -19,7 +19,7 @@ const times = (start: string, end: string) => `${start.replace(':', '.')}-${(end
 /** A mark a cell carries when it isn't what the school set (a conditional format colours it). */
 export const CHANGED = '↺'
 
-type Sess = Pick<PublicSession, 'config' | 'schedule' | 'trades' | 'responses'>
+type Sess = Pick<PublicSession, 'config' | 'schedule' | 'trades' | 'responses' | 'posts'>
 
 function people(s: Sess) {
   return s.config.members
@@ -82,7 +82,7 @@ export function peopleSheet(s: Sess): string[][] {
   const now = workingStudents(s)
   const school = c.baseline?.students ?? now
   const trades = s.trades ?? []
-  const out: string[][] = [['#', 'รหัส', 'ชื่อ-นามสกุล', 'ตอบแล้ว', 'เวร', 'แต้ม', 'เวรตอนนี้', 'ยังติดเวรที่ขอแลกออก', 'อยากแลกเข้า (ได้แล้ว ✓)', 'การแลกที่รออยู่', 'แลกแล้ว']]
+  const out: string[][] = [['#', 'รหัส', 'ชื่อ-นามสกุล', 'ตอบแล้ว', 'เวร', 'แต้ม', 'เวรตอนนี้', 'ยังติดเวรที่ขอแลกออก', 'อยากแลกเข้า (ได้แล้ว ✓)', 'การแลกที่รออยู่', 'แลกแล้ว', 'ประกาศแลกเวร']]
   for (const p of people(s)) {
     const r = s.responses[p.m.id]
     const mine = now.filter((x) => x.memberId === p.m.id).sort((a, b) => (a.date + a.shiftId).localeCompare(b.date + b.shiftId))
@@ -110,7 +110,10 @@ export function peopleSheet(s: Sess): string[][] {
     const mineIn = (st: string[]) => trades.filter((tr) => st.includes(tr.status) && tr.moves.some((m) => m.memberId === p.m.id))
     const open = mineIn(['suggested', 'agreed']).map((tr) => `${line(tr.moves)} (${tr.status === 'agreed' ? 'ทุกคนยืนยันแล้ว รอผู้จัดอนุมัติ' : tr.agreed.includes(p.m.id) ? 'ยืนยันแล้ว รอคนอื่น' : 'รอคุณยืนยัน'})`)
     const done = mineIn(['done']).map((tr) => line(tr.moves))
-    out.push([String(p.n), p.code, p.m.name, status, String(mine.length), String(pts), mine.map((x) => where(s, x)).join('\n'), marked.join('\n'), wants.join('\n'), open.join('\n'), done.join('\n')])
+    const posts = (s.posts ?? [])
+      .filter((x) => x.memberId === p.m.id && !x.closedAt && !postDone(s, x, now))
+      .map((x) => `${x.kind === 'out' ? '⬆️ ออก' : '⬇️ อยากได้'} ${dm(x.date)} ${(() => { const sh = c.shifts.find((y) => y.id === x.shiftId); return sh ? times(sh.start, sh.end) : '' })()}${x.text ? ` (${x.text})` : ''}`)
+    out.push([String(p.n), p.code, p.m.name, status, String(mine.length), String(pts), mine.map((x) => where(s, x)).join('\n'), marked.join('\n'), wants.join('\n'), open.join('\n'), done.join('\n'), posts.join('\n')])
   }
   return out
 }
@@ -135,6 +138,32 @@ export function tradesSheet(s: Sess): string[][] {
   const planned = tradesBetween(school, plannedStudents(s))
   out.push(['', '', '', '', '', ''], ['', 'รวมการเปลี่ยนจากตารางของคณะ (แลกแล้ว + ตกลงแล้ว)', '', '', '', ''])
   planned.forEach((tr, i) => out.push([String(i + 1), '', tr.moves.map((m) => `${name(s, m.memberId)} ให้ ${where(s, m.from)} รับ ${where(s, m.to)}`).join('; '), '', '', '']))
+  return out
+}
+
+/** The trade board: shifts people announced they want to trade out or in, open ones first, newest first. */
+export function boardSheet(s: Sess): string[][] {
+  const now = workingStudents(s)
+  const shiftOf = (id: string) => s.config.shifts.find((sh) => sh.id === id)
+  const out: string[][] = [['#', 'ประกาศ', 'ชื่อ', 'เวร', 'ข้อความ', 'ประกาศเมื่อ', 'สถานะ', 'ตอนนี้ใครอยู่เวรนี้']]
+  const rows = (s.posts ?? []).map((p) => ({ p, state: p.closedAt ? 'ปิดแล้ว' : postDone(s, p, now) ? '✅ แลกแล้ว' : '📣 เปิดอยู่' }))
+  rows.sort((a, b) => Number(b.state.startsWith('📣')) - Number(a.state.startsWith('📣')) || b.p.createdAt - a.p.createdAt)
+  rows.forEach(({ p, state }, i) => {
+    const sh = shiftOf(p.shiftId)
+    const when = new Date(p.createdAt + 7 * 3600_000)
+    const on = now.filter((x) => x.date === p.date && x.shiftId === p.shiftId).map((x) => name(s, x.memberId))
+    out.push([
+      String(i + 1),
+      p.kind === 'out' ? '⬆️ อยากแลกออก' : '⬇️ อยากได้เวรนี้',
+      name(s, p.memberId),
+      `${thaiDay(p.date)} ${sh ? times(sh.start, sh.end) : ''}`,
+      p.text ?? '',
+      `${when.getUTCDate()}/${when.getUTCMonth() + 1} ${String(when.getUTCHours()).padStart(2, '0')}.${String(when.getUTCMinutes()).padStart(2, '0')}`,
+      state,
+      on.join(', '),
+    ])
+  })
+  if (!rows.length) out.push(['', '', 'ยังไม่มีใครประกาศ', '', '', '', '', ''])
   return out
 }
 

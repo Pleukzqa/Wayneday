@@ -102,6 +102,8 @@ export const api = {
   addKey: (code: string, name: string) => call<SessionView>(code, 'POST', `/sessions/${code}/keys`, { action: 'add', name }),
   removeKey: (code: string, id: string) => call<SessionView>(code, 'POST', `/sessions/${code}/keys`, { action: 'remove', id }),
   recordTrade: (code: string, moves: TradeProposal['moves']) => call<SessionView>(code, 'POST', `/sessions/${code}/record-trade`, { moves }),
+  post: (code: string, body: { action: 'add'; memberId: string; kind: 'out' | 'in'; date: string; shiftId: string; text?: string } | { action: 'close'; id: string }) =>
+    call<SessionView>(code, 'POST', `/sessions/${code}/posts`, body),
   proposeTrade: (code: string, moves: TradeProposal['moves']) => call<SessionView>(code, 'POST', `/sessions/${code}/propose-trade`, { moves }),
   actOnTrade: (code: string, id: string, action: TradeAction) => call<SessionView>(code, 'POST', `/sessions/${code}/trades/${id}`, { action }),
   requestJoin: (code: string, name: string, type: MemberType, pin: string) =>

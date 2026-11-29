@@ -1,6 +1,6 @@
 // Session changes shared by the API server and the in-browser demo, so both enforce the same rules.
 import { followShifts } from './students.ts'
-import { DEFAULT_RESPONSE, FEEDBACK_QUESTIONS, lockKey, missingReasons, STUDENT_SLOT, type AnswerChange, type Concern, type Draft, type Feedback, type HostNote, type JoinRequest, type MemberResponse, type MemberType, type PublicSession, type Roster, type StudentAssignment, type SwapRequest, type TradeProposal } from './types.ts'
+import { DEFAULT_RESPONSE, FEEDBACK_QUESTIONS, lockKey, missingReasons, STUDENT_SLOT, type AnswerChange, type Concern, type Draft, type Feedback, type HostNote, type JoinRequest, type MemberResponse, type MemberType, type PublicSession, type Roster, type StudentAssignment, type SwapRequest, type TradePost, type TradeProposal, markOn, setMark } from './types.ts'
 
 export interface Actor {
   isHost: boolean
@@ -567,6 +567,70 @@ export function recordTrade(s: PublicSession, actor: Actor, moves: TradeProposal
     }
   }
   return tr
+}
+
+// ---------- the trade board (premade roster) ----------
+
+/** Done by itself: the shift wanted out was traded away, or the shift wanted was traded in. */
+export function postDone(s: Pick<PublicSession, 'config' | 'schedule' | 'trades'>, p: TradePost, students = workingStudents(s)): boolean {
+  const holds = students.some((x) => x.memberId === p.memberId && x.date === p.date && x.shiftId === p.shiftId && (p.kind === 'in' || !p.requirementId || x.requirementId === p.requirementId))
+  return p.kind === 'out' ? !holds : holds
+}
+
+/** The posts still up: not taken down and not done by a trade. */
+export function openPosts(s: Pick<PublicSession, 'config' | 'schedule' | 'trades' | 'posts'>): TradePost[] {
+  const students = workingStudents(s)
+  return (s.posts ?? []).filter((p) => !p.closedAt && !postDone(s, p, students))
+}
+
+export interface PostInput {
+  memberId: string
+  kind: 'out' | 'in'
+  date: string
+  shiftId: string
+  text?: string
+}
+
+/**
+ * Announce a shift on the trade board: one they hold and want to trade out, or one someone else holds that they'd
+ * like. It goes into their answers too (marked ! to trade out / a shift to trade in), so Wayneday's trades and the
+ * trade finder count it. Announcing the same shift again only updates the line.
+ */
+export function postTrade(s: PublicSession, actor: Actor, input: PostInput): TradePost {
+  if (!s.config.baseline) throw new OpError(409, 'The trade board is for a premade roster')
+  const memberId = input.memberId
+  if (!actor.isHost && actor.memberId !== memberId) throw new OpError(403, 'You can only announce your own shifts')
+  if (!s.config.members.some((m) => m.id === memberId && m.type === 'student')) throw new OpError(404, 'No such student')
+  const now = workingStudents(s)
+  const mine = now.find((x) => x.memberId === memberId && x.date === input.date && x.shiftId === input.shiftId)
+  if (input.kind === 'out' && !mine) throw new OpError(409, 'That isn’t one of your shifts now')
+  if (input.kind === 'in' && mine) throw new OpError(409, 'You already have that shift')
+  if (input.kind === 'in' && !now.some((x) => x.date === input.date && x.shiftId === input.shiftId)) throw new OpError(409, 'Nobody is on that shift')
+  const text = (input.text ?? '').trim().slice(0, 140)
+  const open = openPosts(s)
+  const same = open.find((p) => p.memberId === memberId && p.kind === input.kind && p.date === input.date && p.shiftId === input.shiftId)
+  if (same) {
+    same.text = text || undefined
+    return same
+  }
+  if (open.filter((p) => p.memberId === memberId).length >= 20) throw new OpError(429, 'Too many announcements; take some down first')
+  const post: TradePost = { id: newId(), memberId, kind: input.kind, date: input.date, shiftId: input.shiftId, ...(mine && input.kind === 'out' ? { requirementId: mine.requirementId } : {}), ...(text ? { text } : {}), createdAt: Date.now() }
+  // Keep the board short: posts taken down or done long ago drop off.
+  s.posts = [...(s.posts ?? []), post].slice(-300)
+  const r = s.responses[memberId] ?? { ...DEFAULT_RESPONSE, updatedAt: 0 }
+  let next: MemberResponse = { ...r, locks: r.locks.filter((l) => !(l.date === input.date && l.shiftId === input.shiftId)) }
+  if (input.kind === 'out' && !markOn(next, input.date, input.shiftId)) next = setMark(next, input.date, input.shiftId, 1)
+  if (input.kind === 'in' && !(next.wants ?? []).some((w) => w.date === input.date && w.shiftId === input.shiftId)) next = { ...next, wants: [...(next.wants ?? []), { date: input.date, shiftId: input.shiftId }] }
+  s.responses[memberId] = { ...next, updatedAt: Date.now() }
+  return post
+}
+
+/** Take a post down (its author or a host). */
+export function closePost(s: PublicSession, actor: Actor, id: string) {
+  const p = (s.posts ?? []).find((x) => x.id === id)
+  if (!p) throw new OpError(404, 'No such announcement')
+  if (!actor.isHost && actor.memberId !== p.memberId) throw new OpError(403, 'This announcement isn’t yours')
+  p.closedAt = Date.now()
 }
 
 export type TradeAction = 'agree' | 'unagree' | 'decline' | 'approve' | 'undo'

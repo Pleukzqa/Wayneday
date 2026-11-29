@@ -3,8 +3,8 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import express, { type Request, type Response, type NextFunction } from 'express'
 import { isDate } from '../src/shared/dates.ts'
-import { peopleSheet, rosterSheet, toCsv, tradesSheet } from '../src/shared/sheet.ts'
-import { actOnSwap, actOnTrade, proposeTrade, recordTrade, suggestTrades, type TradeAction, addConcern, addNote, createJoin, removeConcern, removeReply, replyConcern, resolveConcern, visibleConcerns, voteConcern, decideJoin, OpError, readNote, removeArrangement, removeNote, requestSwap, saveArrangement, saveFeedback, saveResponse, visibleFeedback, visibleNotes, visibleResponses, visibleChanges, type SwapAction } from '../src/shared/ops.ts'
+import { boardSheet, peopleSheet, rosterSheet, toCsv, tradesSheet } from '../src/shared/sheet.ts'
+import { actOnSwap, actOnTrade, closePost, postTrade, proposeTrade, recordTrade, suggestTrades, type TradeAction, addConcern, addNote, createJoin, removeConcern, removeReply, replyConcern, resolveConcern, visibleConcerns, voteConcern, decideJoin, OpError, readNote, removeArrangement, removeNote, requestSwap, saveArrangement, saveFeedback, saveResponse, visibleFeedback, visibleNotes, visibleResponses, visibleChanges, type SwapAction } from '../src/shared/ops.ts'
 import {
   ANY_SHIFT,
   DEFAULT_STUDENTS,
@@ -669,7 +669,7 @@ export function createApi(opts: ApiOptions) {
   )
 
   // A premade roster for a Google Sheet to pull in live: =IMPORTDATA(".../api/sessions/CODE/sheet.csv?tab=roster")
-  // (or people, trades, projected: as if every open trade went through).
+  // (or people, trades, board: the trade board, projected: as if every open trade went through).
   // Only what anyone with the code already sees (no notes or reasons).
   router.get(
     '/sessions/:code/sheet.csv',
@@ -678,7 +678,7 @@ export function createApi(opts: ApiOptions) {
       if (!s.config.baseline) throw new HttpError(404, 'Only for a roster that starts from the school’s')
       const tab = String(req.query.tab ?? 'roster')
       const seen = { ...s, responses: visibleResponses(s, { isHost: false, memberId: null }) }
-      const rows = tab === 'people' ? peopleSheet(seen) : tab === 'trades' ? tradesSheet(seen) : rosterSheet(seen, tab === 'projected')
+      const rows = tab === 'people' ? peopleSheet(seen) : tab === 'trades' ? tradesSheet(seen) : tab === 'board' ? boardSheet(seen) : rosterSheet(seen, tab === 'projected')
       res.set('Cache-Control', 'no-store')
       res.type('text/csv; charset=utf-8').send(toCsv(rows))
     }),
@@ -981,6 +981,23 @@ export function createApi(opts: ApiOptions) {
       })
       return mutate(req, code(req), (s, me) => {
         recordTrade(s, me, moves)
+      })
+    }),
+  )
+
+  // The trade board: announce a shift you want to trade out or in ({ action: 'add', memberId, kind, date, shiftId,
+  // text }), or take one down ({ action: 'close', id }).
+  router.post(
+    '/sessions/:code/posts',
+    handle((req) => {
+      const b = (req.body ?? {}) as Record<string, unknown>
+      const action = str(b.action, 10)
+      if (action !== 'add' && action !== 'close') throw new HttpError(400, 'Unknown action')
+      const kind = str(b.kind, 4)
+      if (action === 'add' && kind !== 'out' && kind !== 'in') throw new HttpError(400, 'Unknown kind')
+      return mutate(req, code(req), (s, me) => {
+        if (action === 'close') closePost(s, me, str(b.id, 20))
+        else postTrade(s, me, { memberId: str(b.memberId, 40), kind: kind as 'out' | 'in', date: str(b.date, 10), shiftId: str(b.shiftId, 40), text: str(b.text, 140) })
       })
     }),
   )
