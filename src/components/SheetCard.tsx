@@ -15,23 +15,31 @@ const TABS: [string, () => string][] = [
 
 /** The Apps Script that refreshes every tab whose A1 pulls in a Wayneday sheet. */
 export const SHEET_SCRIPT = `// Wayneday: refreshes this Sheet's Wayneday tabs (A1 = IMPORTDATA of …/sheet.csv) when Wayneday calls it.
+// A tab that can't load (e.g. while Wayneday restarts) is tried again, up to 4 times.
 function refresh() {
   var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  lock.waitLock(60000);
   try {
-    var v = Date.now();
-    SpreadsheetApp.getActive().getSheets().forEach(function (sh) {
-      var cell = sh.getRange('A1');
-      var f = cell.getFormula();
-      if (f.indexOf('/sheet.csv?tab=') < 0) return;
-      cell.setFormula(f.replace(/&v=\\d+/, '').replace(/"\\)\\s*$/, '&v=' + v + '")'));
-    });
+    var cells = SpreadsheetApp.getActive().getSheets().map(function (sh) { return sh.getRange('A1'); })
+      .filter(function (cell) { return cell.getFormula().indexOf('/sheet.csv?tab=') >= 0; });
+    for (var attempt = 0; attempt < 4 && cells.length; attempt++) {
+      if (attempt) Utilities.sleep(15000);
+      var v = Date.now();
+      cells.forEach(function (cell) {
+        cell.setFormula(cell.getFormula().replace(/&v=\\d+/, '').replace(/"\\)\\s*$/, '&v=' + v + '")'));
+      });
+      SpreadsheetApp.flush();
+      Utilities.sleep(6000);
+      cells = cells.filter(function (cell) { return /^#(N\\/A|REF!|ERROR!)/.test(cell.getDisplayValue()); });
+    }
   } finally {
     lock.releaseLock();
   }
 }
 function doPost() { refresh(); return ContentService.createTextOutput('ok'); }
 function doGet() { return doPost(); }
+// Optional: run this once (▶ Run) to also refresh every 30 minutes.
+function refreshEvery30Minutes() { ScriptApp.newTrigger('refresh').timeBased().everyMinutes(30).create(); }
 `
 
 export function SheetCard({ code, mutate, hook }: Pick<SessionProps, 'code' | 'mutate'> & { hook: string }) {
